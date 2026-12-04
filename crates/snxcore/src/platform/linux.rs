@@ -2,7 +2,7 @@ use std::{
     fs,
     net::{Ipv4Addr, SocketAddr},
     os::fd::{AsFd, OwnedFd},
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::Duration,
 };
 
@@ -26,6 +26,7 @@ use crate::{
     },
 };
 
+mod command_socket;
 mod keychain;
 pub mod net;
 pub mod resolver;
@@ -217,8 +218,17 @@ impl PlatformAccess for LinuxPlatformAccess {
         get_machine_uuid()
     }
 
-    fn is_root(&self) -> bool {
-        nix::unistd::Uid::effective().is_root()
+    // A container may run as root without CAP_NET_ADMIN, or as a regular user that has it.
+    fn check_privileges(&self) -> anyhow::Result<()> {
+        let has_net_admin = fs::read_to_string("/proc/self/status")
+            .ok()
+            .and_then(|status| has_net_admin_capability(&status))
+            .unwrap_or_else(|| unistd::Uid::effective().is_root());
+
+        if !has_net_admin {
+            anyhow::bail!(i18n::tr!("error-no-net-admin-capability"));
+        }
+        Ok(())
     }
 
     fn init(&self) {
@@ -245,14 +255,12 @@ impl PlatformAccess for LinuxPlatformAccess {
         xfrm::XfrmConfigurator::new(device_config, ipsec_session, src_ip, src_port, dest_ip, dest_port)
     }
 
-    async fn new_routing_configurator<S: AsRef<str>>(
+    async fn new_routing_configurator<S: AsRef<str> + Send>(
         &self,
         device: S,
         tunnel_type: TunnelType,
-    ) -> anyhow::Result<Box<dyn RoutingConfigurator + Send + Sync>> {
-        Ok(Box::new(
-            routing::LinuxRoutingConfigurator::new(device, tunnel_type).await?,
-        ))
+    ) -> anyhow::Result<impl RoutingConfigurator + Send + Sync + 'static> {
+        routing::LinuxRoutingConfigurator::new(device, tunnel_type).await
     }
 
     fn new_network_interface(&self) -> impl NetworkInterface + Send + Sync + 'static {
@@ -263,7 +271,49 @@ impl PlatformAccess for LinuxPlatformAccess {
         UnixSingleInstance::new(name)
     }
 
+    fn trusted_library_path(&self, path: &Path) -> Option<PathBuf> {
+        super::unix::trusted_library_path(path)
+    }
+
+    fn write_private_file(&self, path: &Path, data: &[u8]) -> std::io::Result<()> {
+        super::unix::write_private_file(path, data)
+    }
+
+    async fn authorize_socket_peer(&self, stream: &interprocess::local_socket::tokio::Stream) -> bool {
+        command_socket::authorize_peer(stream).await
+    }
+
     fn data_dir(&self) -> PathBuf {
         PathBuf::from("/var/cache/snx-rs")
+    }
+}
+
+fn has_net_admin_capability(proc_status: &str) -> Option<bool> {
+    const CAP_NET_ADMIN: u32 = 12;
+
+    let caps = proc_status.lines().find_map(|line| line.strip_prefix("CapEff:"))?;
+    let caps = u64::from_str_radix(caps.trim(), 16).ok()?;
+
+    Some(caps & (1 << CAP_NET_ADMIN) != 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_net_admin_capability() {
+        assert_eq!(
+            has_net_admin_capability("Name:\tsnx-rs\nCapEff:\t000001ffffffffff\n"),
+            Some(true)
+        );
+        assert_eq!(
+            has_net_admin_capability("CapPrm:\t0000000000001000\nCapEff:\t0000000000001000\n"),
+            Some(true)
+        );
+        assert_eq!(has_net_admin_capability("CapEff:\t00000000a80425fb\n"), Some(false));
+        assert_eq!(has_net_admin_capability("CapEff:\t0000000000000000\n"), Some(false));
+        assert_eq!(has_net_admin_capability("Name:\tsnx-rs\n"), None);
+        assert_eq!(has_net_admin_capability("CapEff:\tgarbage\n"), None);
     }
 }

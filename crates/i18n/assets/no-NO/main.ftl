@@ -9,7 +9,7 @@ button-close = Lukk
 label-server-address = VPN-serveradresse
 label-auth-method = Autentiseringsmetode
 label-tunnel-type = Tunneltype
-label-cert-auth-type = Sertifikattype
+label-cert-source = Sertifikatkilde
 label-icon-theme = Ikon-tema
 label-color-theme = Fargetema
 label-username = Brukernavn
@@ -17,6 +17,7 @@ label-username-required = Brukernavn er påkrevd for autentisering
 label-password = Passord
 label-no-dns = Ikke endre DNS-konfigurasjonen
 label-no-split-dns = Deaktiver delt DNS for systemd-resolved
+label-dns-resolver = DNS-resolver
 label-dns-servers = Tilleggs-DNS-servere
 label-ignored-dns-servers = Ignorerte DNS-servere
 label-search-domains = Tilleggssøkedomener
@@ -28,6 +29,7 @@ label-password-factor = Passordfaktorindeks, 1..N
 label-keychain = Lagre brukerpassord i nøkkelringen
 label-ike-lifetime = IPsec IKE SA-levetid, sekunder
 label-ike-persist = Lagre IPsec IKE-økt
+label-ike-version = IKE-protokollversjon
 label-no-keepalive = Deaktiver IPsec keepalive-pakker
 label-port-knock = Aktiver NAT-T port knocking
 label-no-routing = Ignorer alle mottatte ruter
@@ -44,6 +46,7 @@ label-language = Språk
 label-system-default = Systemstandard
 label-username-password = Brukernavn og passord
 label-auto-connect = Koble til automatisk ved oppstart
+label-auto-disconnect = Koble fra automatisk ved avslutning
 label-ip-lease-time = Tilpasset IP-leieavtale tid, sekunder
 label-disable-ipv6 = Standardrute deaktiverer IPv6
 label-mtu = MTU
@@ -59,8 +62,10 @@ label-select-file = Velg en fil
 label-ca-cert-files = X.509-sertifikater
 label-allow-forwarding = Tillat pakkevideresending
 label-tls-version-max = Maksimal TLS-versjon
+label-use-internal-gateway-ip = Bruk gatewayens interne IP-adresse
 label-pin-required = PIN kreves for HSM-enhetsautentisering
 label-pin = PIN
+label-notification-level = Varslingsnivå
 
 # Tabs and expanders
 tab-general = Generelt
@@ -68,6 +73,7 @@ tab-advanced = Avansert
 expand-dns = DNS
 expand-routing = Ruting
 expand-certificates = Sertifikater
+expand-ipsec = IPsec
 expand-misc = Tilleggsinnstillinger
 expand-ui = Brukergrensesnitt
 
@@ -103,9 +109,12 @@ error-endless-challenges = Uendelig løkke av brukernavnutfordringer
 error-no-pkcs12 = Ingen PKCS12-sti og passord oppgitt
 error-no-pkcs8 = Ingen PKCS8 PEM-sti oppgitt
 error-no-pkcs11 = Ingen PKCS11 PIN oppgitt
+error-untrusted-pkcs11-driver = PKCS11-driveren {$path} er ikke klarert: bruk et biblioteknavn eller en absolutt sti som bare administratorer kan endre
+error-cannot-read-cert = Kan ikke lese klientsertifikatet: {$path}
 error-no-ipsec-session = Ingen IPsec-økt
 error-request-failed-error-code = Forespørsel mislyktes, feilkode: {$error_code}
 error-no-root-privileges = Dette programmet må kjøres som root-bruker!
+error-no-net-admin-capability = Dette programmet krever root-rettigheter eller CAP_NET_ADMIN-kapabiliteten!
 error-missing-required-parameters = Manglende påkrevde parametere: servernavn og/eller tilgangstype!
 error-missing-server-name = Manglende påkrevd parameter: servernavn!
 error-no-connector-for-challenge-code = Ingen kobling for å sende utfordringskode!
@@ -140,11 +149,18 @@ error-not-implemented = Ikke implementert
 error-unknown-packet-type = Ukjent pakketype
 error-no-sender = Ingen avsender
 error-empty-ccc-session = Tom CCC-økt
+error-no-om-session = Ingen økt i svaret, VPN-serveren er kanskje tom for OM-lisenser
+error-no-office-mode-kernel-transport = Gatewayen tildelte ingen Office Mode-adresse, noe som krever transporten tcpt eller udp
 error-identity-timeout = Timeout mens du venter på identitetssvar, er tilgangstypen korrekt?
 error-invalid-transport-type = Ugyldig transporttype
+error-invalid-ike-version = Ugyldig IKE-versjon
+error-invalid-dns-resolver = Ugyldig DNS-resolver
+error-netns-shared-resolv-conf = systemd-resolved kjører i et annet nettverksnavnerom som deler /etc/resolv.conf med dette. Opprett /etc/netns/<name>/resolv.conf for navnerommet, eller angi alternativet dns-resolver.
 error-invalid-tls-version-max = Ugyldig maksimal TLS-versjon
 error-certificate-verify-failed = TLS-sertifikatvalidering mislyktes. Serverens sertifikat er ugyldig, utløpt eller ikke betrodd.
 error-invalid-gateway-info = Ugyldig gateway-informasjonssvar
+error-invalid-notification-level = Ugyldig varslingsnivå
+error-unsupported-login-type = Innloggingstypen støttes ikke
 
 # Placeholder texts
 placeholder-domains = Domener separert med komma
@@ -168,6 +184,22 @@ transport-type-autodetect = Automatisk oppdag
 transport-type-kernel = UDP XFRM
 transport-type-tcpt = TCPT TUN
 transport-type-udp = UDP TUN
+
+# IKE versions
+ike-version-autodetect = Automatisk oppdag
+ike-version-1 = IKEv1
+ike-version-2 = IKEv2
+
+# DNS resolvers
+dns-resolver-autodetect = Automatisk oppdag
+dns-resolver-systemd-resolved = systemd-resolved
+dns-resolver-resolv-conf = /etc/resolv.conf
+
+# Notification levels
+notification-level-off = Av
+notification-level-minimal = Minimalt
+notification-level-standard = Standard
+notification-level-verbose = Detaljert
 
 # Icon themes
 theme-autodetect = Automatisk oppdag
@@ -196,6 +228,18 @@ info-rate-received = Mottakshastighet
 info-rate-sent = Sendehastighet
 info-packets-received = Mottatte pakker
 info-packets-sent = Sendte pakker
+info-ike-initiator-spi = IKE SA-initiator-SPI
+info-ike-responder-spi = IKE SA-responder-SPI
+info-ike-lifetime = IKE SA-levetid
+info-ike-timestamp = IKE SA-tidsstempel
+info-ike-expiration = IKE SA-utløp
+info-esp-spi-in = Innkommende ESP-SPI
+info-esp-spi-out = Utgående ESP-SPI
+info-esp-encryption-in = Innkommende ESP-kryptering
+info-esp-authentication-in = Innkommende ESP-autentisering
+info-esp-encryption-out = Utgående ESP-kryptering
+info-esp-authentication-out = Utgående ESP-autentisering
+info-ipsec-sa = IPsec SA
 
 # Application
 app-title = SNX-RS VPN-klient
@@ -210,6 +254,8 @@ about-license = Lisens
 # Authentication
 auth-dialog-title = VPN-autentiseringsfaktor
 auth-dialog-message = Skriv inn din autentiseringsfaktor:
+auth-save-credentials = Lagre påloggingsinformasjon
+auth-save-plain-text-warning = Passordet lagres som ren tekst
 
 # Status dialog
 status-dialog-title = Tilkoblingsinformasjon
@@ -235,9 +281,15 @@ cli-another-instance-running = En annen forekomst av snx-rs kjører allerede
 cli-app-terminated = Applikasjon avsluttet av signal
 cli-mobile-access-auth = For autentisering av mobiltilgang, logg inn på { $url }, finn deretter et brukerpassord i hex-format i HTML-kildekoden til siden og skriv det inn her.
 cli-certificate-enrolled = Sertifikatet er registrert.
+cli-no-ike-state = Ingen IKE SA-tilstand!
+cli-rekey-state-pending = IKE SA-tilstanden er ikke endret ennå, viser forrige tilstand
 
 # Connection Messages
 connection-connected-to = Koblet til {$server}
+connection-connecting-to = Kobler til {$server}
+connection-disconnected-from = Koblet fra {$server}
+connection-disconnecting-ike-expiry = Kobles snart fra på grunn av utløpt IKE SA
+connection-rekeyed = Nøklene for IPsec-tunnelen ble fornyet
 
 # Languages
 language-cs-CZ = Tsjekkisk

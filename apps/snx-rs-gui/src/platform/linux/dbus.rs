@@ -2,7 +2,8 @@
 
 use std::collections::HashMap;
 
-use zbus::{Connection, zvariant};
+use snxcore::prompt::NotificationCategory;
+use zbus::{Connection, wire};
 
 #[zbus::proxy(
     interface = "org.freedesktop.portal.Settings",
@@ -11,9 +12,9 @@ use zbus::{Connection, zvariant};
 )]
 pub trait DesktopSettings {
     #[zbus(signal)]
-    fn setting_changed(&self, namespace: &str, key: &str, value: zvariant::Value<'_>) -> zbus::Result<()>;
+    fn setting_changed(&self, namespace: &str, key: &str, value: wire::Variant<'_>) -> zbus::Result<()>;
 
-    fn read_one(&self, namespace: &str, key: &str) -> zbus::Result<zvariant::OwnedValue>;
+    fn read_one(&self, namespace: &str, key: &str) -> zbus::Result<wire::OwnedVariant>;
 }
 
 #[zbus::proxy(
@@ -30,19 +31,26 @@ pub trait Notifications {
         summary: &str,
         body: &str,
         actions: &[&str],
-        hints: HashMap<String, zvariant::OwnedValue>,
+        hints: HashMap<String, wire::OwnedVariant>,
         expire_timeout: i32,
     ) -> zbus::Result<u32>;
 }
 
-pub async fn send_notification(summary: &str, message: &str) -> anyhow::Result<()> {
+pub async fn send_notification(summary: &str, message: &str, category: NotificationCategory) -> anyhow::Result<()> {
     let connection = Connection::session().await?;
     let proxy = NotificationsProxy::new(&connection).await?;
+
+    let icon = match category {
+        NotificationCategory::Info => "network-vpn",
+        NotificationCategory::Warning => "emblem-warning",
+        NotificationCategory::Error => "emblem-error",
+    };
+
     proxy
         .notify(
-            "SNX-RS VPN client",
+            &i18n::tr!("app-title"),
             0,
-            "network-vpn",
+            icon,
             summary,
             message,
             &[],

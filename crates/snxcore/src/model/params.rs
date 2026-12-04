@@ -1,5 +1,4 @@
 use std::{
-    cmp::Ordering,
     fmt, fs,
     io::{Cursor, Write},
     net::Ipv4Addr,
@@ -8,17 +7,20 @@ use std::{
     time::Duration,
 };
 
-use anyhow::anyhow;
+use anyhow::{Context, anyhow};
 use base64::Engine;
 use cached::cached;
 use i18n::tr;
 use ipnet::Ipv4Net;
-use secrecy::{ExposeSecret, SecretString};
+use secrecy::{ExposeSecret, SecretSlice, SecretString};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use tracing::warn;
 use uuid::Uuid;
 
-use crate::util::{self, ipv4net_to_string, parse_ipv4_or_subnet};
+use crate::{
+    platform::{Platform, PlatformAccess},
+    util::{self, ipv4net_to_string, parse_ipv4_or_subnet},
+};
 
 #[cached]
 pub fn default_config_dir_cached() -> PathBuf {
@@ -71,6 +73,30 @@ where
 {
     let opt = Option::<String>::deserialize(deserializer)?;
     Ok(opt.map(|s| s.into()))
+}
+
+fn serialize_option_secret_bytes<S>(secret: &Option<SecretSlice<u8>>, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    match secret {
+        Some(s) => serializer.serialize_some(&base64::engine::general_purpose::STANDARD.encode(s.expose_secret())),
+        None => serializer.serialize_none(),
+    }
+}
+
+fn deserialize_option_secret_bytes<'de, D>(deserializer: D) -> Result<Option<SecretSlice<u8>>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Option::<String>::deserialize(deserializer)?
+        .map(|s| {
+            base64::engine::general_purpose::STANDARD
+                .decode(s)
+                .map(Into::into)
+                .map_err(serde::de::Error::custom)
+        })
+        .transpose()
 }
 
 const DEFAULT_IKE_LIFETIME: Duration = Duration::from_secs(28800);
@@ -370,6 +396,124 @@ impl From<u32> for TransportType {
 }
 
 #[derive(Debug, Default, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
+pub enum IkeVersion {
+    #[default]
+    AutoDetect,
+    V1,
+    V2,
+}
+
+impl IkeVersion {
+    pub fn as_i18n(&self) -> String {
+        match self {
+            Self::AutoDetect => tr!("ike-version-autodetect"),
+            Self::V1 => tr!("ike-version-1"),
+            Self::V2 => tr!("ike-version-2"),
+        }
+    }
+
+    pub fn as_u32(&self) -> u32 {
+        match self {
+            Self::AutoDetect => 0,
+            Self::V1 => 1,
+            Self::V2 => 2,
+        }
+    }
+}
+
+impl fmt::Display for IkeVersion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AutoDetect => write!(f, "auto"),
+            Self::V1 => write!(f, "1"),
+            Self::V2 => write!(f, "2"),
+        }
+    }
+}
+
+impl FromStr for IkeVersion {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "auto" => Ok(IkeVersion::AutoDetect),
+            "1" => Ok(IkeVersion::V1),
+            "2" => Ok(IkeVersion::V2),
+            _ => Err(anyhow!(tr!("error-invalid-ike-version"))),
+        }
+    }
+}
+
+impl From<u32> for IkeVersion {
+    fn from(value: u32) -> Self {
+        match value {
+            1 => Self::V1,
+            2 => Self::V2,
+            _ => Self::AutoDetect,
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
+pub enum DnsResolver {
+    #[default]
+    AutoDetect,
+    SystemdResolved,
+    ResolvConf,
+}
+
+impl DnsResolver {
+    pub fn as_i18n(&self) -> String {
+        match self {
+            Self::AutoDetect => tr!("dns-resolver-autodetect"),
+            Self::SystemdResolved => tr!("dns-resolver-systemd-resolved"),
+            Self::ResolvConf => tr!("dns-resolver-resolv-conf"),
+        }
+    }
+
+    pub fn as_u32(&self) -> u32 {
+        match self {
+            Self::AutoDetect => 0,
+            Self::SystemdResolved => 1,
+            Self::ResolvConf => 2,
+        }
+    }
+}
+
+impl fmt::Display for DnsResolver {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AutoDetect => write!(f, "auto"),
+            Self::SystemdResolved => write!(f, "systemd-resolved"),
+            Self::ResolvConf => write!(f, "resolv-conf"),
+        }
+    }
+}
+
+impl FromStr for DnsResolver {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "auto" => Ok(Self::AutoDetect),
+            "systemd-resolved" => Ok(Self::SystemdResolved),
+            "resolv-conf" => Ok(Self::ResolvConf),
+            _ => Err(anyhow!(tr!("error-invalid-dns-resolver"))),
+        }
+    }
+}
+
+impl From<u32> for DnsResolver {
+    fn from(value: u32) -> Self {
+        match value {
+            1 => Self::SystemdResolved,
+            2 => Self::ResolvConf,
+            _ => Self::AutoDetect,
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
 pub enum TlsVersion {
     #[default]
     Tls12,
@@ -420,6 +564,71 @@ impl FromStr for TlsVersion {
     }
 }
 
+#[derive(Debug, Default, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+pub enum NotificationLevel {
+    Off,
+    #[default]
+    Minimal,
+    Standard,
+    Verbose,
+}
+
+impl NotificationLevel {
+    pub fn as_u32(&self) -> u32 {
+        match self {
+            Self::Off => 0,
+            Self::Minimal => 1,
+            Self::Standard => 2,
+            Self::Verbose => 3,
+        }
+    }
+
+    pub fn as_i18n(&self) -> String {
+        match self {
+            Self::Off => tr!("notification-level-off"),
+            Self::Minimal => tr!("notification-level-minimal"),
+            Self::Standard => tr!("notification-level-standard"),
+            Self::Verbose => tr!("notification-level-verbose"),
+        }
+    }
+}
+
+impl From<u32> for NotificationLevel {
+    fn from(value: u32) -> Self {
+        match value {
+            1 => Self::Minimal,
+            2 => Self::Standard,
+            3 => Self::Verbose,
+            _ => Self::Off,
+        }
+    }
+}
+
+impl fmt::Display for NotificationLevel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Off => write!(f, "off"),
+            Self::Minimal => write!(f, "minimal"),
+            Self::Standard => write!(f, "standard"),
+            Self::Verbose => write!(f, "verbose"),
+        }
+    }
+}
+
+impl FromStr for NotificationLevel {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_lowercase().as_str() {
+            "off" => Ok(Self::Off),
+            "minimal" => Ok(Self::Minimal),
+            "standard" => Ok(Self::Standard),
+            "verbose" => Ok(Self::Verbose),
+            _ => Err(anyhow!(tr!("error-invalid-notification-level"))),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TunnelParams {
     pub profile_name: String,
@@ -443,12 +652,21 @@ pub struct TunnelParams {
     pub ignore_routes: Vec<Ipv4Net>,
     pub no_dns: bool,
     pub no_split_dns: bool,
+    #[serde(default)]
+    pub dns_resolver: DnsResolver,
     pub ignore_server_cert: bool,
     pub tunnel_type: TunnelType,
     pub ca_cert: Vec<PathBuf>,
     pub login_type: String,
     pub cert_type: CertType,
     pub cert_path: Option<PathBuf>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_option_secret_bytes",
+        deserialize_with = "deserialize_option_secret_bytes"
+    )]
+    pub cert_data: Option<SecretSlice<u8>>,
     #[serde(
         serialize_with = "serialize_option_secret_string",
         deserialize_with = "deserialize_option_secret_string"
@@ -457,6 +675,7 @@ pub struct TunnelParams {
     pub cert_id: Option<String>,
     pub if_name: Option<String>,
     pub keychain: bool,
+    pub ike_version: IkeVersion,
     pub ike_lifetime: Duration,
     pub ike_persist: bool,
     pub client_mode: String,
@@ -467,6 +686,7 @@ pub struct TunnelParams {
     pub port_knock: bool,
     pub locale: Option<String>,
     pub auto_connect: bool,
+    pub auto_disconnect: bool,
     pub ip_lease_time: Option<Duration>,
     pub disable_ipv6: bool,
     pub mtu: u16,
@@ -478,6 +698,10 @@ pub struct TunnelParams {
     #[serde(skip)]
     pub reg_key: Option<String>,
     pub client_logging_data: Option<PathBuf>,
+    pub use_internal_gateway_ip: bool,
+    #[serde(default)]
+    pub notification_level: NotificationLevel,
+    pub user_defined_factor: Option<String>,
     #[serde(skip)]
     pub config_file: PathBuf,
 }
@@ -502,16 +726,19 @@ impl Default for TunnelParams {
             ignore_routes: Vec::new(),
             no_dns: false,
             no_split_dns: false,
+            dns_resolver: DnsResolver::default(),
             ignore_server_cert: false,
             tunnel_type: TunnelType::default(),
             ca_cert: Vec::new(),
             login_type: String::new(),
             cert_type: CertType::default(),
             cert_path: None,
+            cert_data: None,
             cert_password: None,
             cert_id: None,
             if_name: None,
             keychain: false,
+            ike_version: IkeVersion::default(),
             ike_lifetime: DEFAULT_IKE_LIFETIME,
             ike_persist: false,
             client_mode: TunnelType::IPsec.as_client_mode().to_owned(),
@@ -522,6 +749,7 @@ impl Default for TunnelParams {
             port_knock: false,
             locale: None,
             auto_connect: false,
+            auto_disconnect: false,
             ip_lease_time: None,
             disable_ipv6: false,
             mtu: DEFAULT_MTU,
@@ -531,6 +759,9 @@ impl Default for TunnelParams {
             mfa_code: None,
             reg_key: None,
             client_logging_data: None,
+            use_internal_gateway_ip: false,
+            notification_level: NotificationLevel::default(),
+            user_defined_factor: None,
             config_file: Self::default_config_path(),
         }
     }
@@ -554,17 +785,20 @@ impl PartialEq for TunnelParams {
             && self.add_routes == other.add_routes
             && self.ignore_routes == other.ignore_routes
             && self.no_dns == other.no_dns
+            && self.dns_resolver == other.dns_resolver
             && self.ignore_server_cert == other.ignore_server_cert
             && self.tunnel_type == other.tunnel_type
             && self.ca_cert == other.ca_cert
             && self.login_type == other.login_type
             && self.cert_type == other.cert_type
             && self.cert_path == other.cert_path
+            && self.cert_data.as_ref().map(|s| s.expose_secret()) == other.cert_data.as_ref().map(|s| s.expose_secret())
             && self.cert_password.as_ref().map(|s| s.expose_secret())
                 == other.cert_password.as_ref().map(|s| s.expose_secret())
             && self.cert_id == other.cert_id
             && self.if_name == other.if_name
             && self.keychain == other.keychain
+            && self.ike_version == other.ike_version
             && self.ike_lifetime == other.ike_lifetime
             && self.ike_persist == other.ike_persist
             && self.client_mode == other.client_mode
@@ -574,6 +808,7 @@ impl PartialEq for TunnelParams {
             && self.port_knock == other.port_knock
             && self.locale == other.locale
             && self.auto_connect == other.auto_connect
+            && self.auto_disconnect == other.auto_disconnect
             && self.ip_lease_time == other.ip_lease_time
             && self.disable_ipv6 == other.disable_ipv6
             && self.mtu == other.mtu
@@ -583,6 +818,9 @@ impl PartialEq for TunnelParams {
             && self.mfa_code == other.mfa_code
             && self.reg_key == other.reg_key
             && self.client_logging_data == other.client_logging_data
+            && self.use_internal_gateway_ip == other.use_internal_gateway_ip
+            && self.notification_level == other.notification_level
+            && self.user_defined_factor == other.user_defined_factor
             && self.config_file == other.config_file
     }
 }
@@ -592,6 +830,19 @@ impl TunnelParams {
     pub const IPSEC_SCV_PORT: u16 = 18233;
     pub const DEFAULT_IPSEC_IF_NAME: &'static str = "snx-xfrm";
     pub const DEFAULT_SSL_IF_NAME: &'static str = "snx-tun";
+
+    /// The client certificate is read by the frontend, which can access user files when the service is sandboxed.
+    pub async fn load_cert_data(&mut self) -> anyhow::Result<()> {
+        if matches!(self.cert_type, CertType::Pkcs12 | CertType::Pkcs8)
+            && let Some(ref path) = self.cert_path
+        {
+            let data = tokio::fs::read(path)
+                .await
+                .with_context(|| tr!("error-cannot-read-cert", path = path.display().to_string()))?;
+            self.cert_data = Some(data.into());
+        }
+        Ok(())
+    }
 
     pub fn load<P: AsRef<Path>>(path: P) -> anyhow::Result<Self> {
         let mut params = Self::default();
@@ -623,6 +874,7 @@ impl TunnelParams {
                 }
                 "no-dns" => params.no_dns = v.parse().unwrap_or_default(),
                 "no-split-dns" => params.no_split_dns = v.parse().unwrap_or_default(),
+                "dns-resolver" => params.dns_resolver = v.parse().unwrap_or_default(),
                 "ignore-server-cert" => params.ignore_server_cert = v.parse().unwrap_or_default(),
                 "tunnel-type" => params.tunnel_type = v.parse().unwrap_or_default(),
                 "ca-cert" => params.ca_cert = v.split(',').map(|s| s.trim().into()).collect(),
@@ -633,6 +885,7 @@ impl TunnelParams {
                 "cert-id" => params.cert_id = Some(v),
                 "if-name" => params.if_name = Some(v),
                 "keychain" => params.keychain = v.parse().unwrap_or_default(),
+                "ike-version" => params.ike_version = v.parse().unwrap_or_default(),
                 "ike-lifetime" => {
                     params.ike_lifetime = v.parse::<u64>().ok().map_or(DEFAULT_IKE_LIFETIME, Duration::from_secs);
                 }
@@ -644,6 +897,7 @@ impl TunnelParams {
                 "port-knock" => params.port_knock = v.parse().unwrap_or_default(),
                 "locale" => params.locale = Some(v),
                 "auto-connect" => params.auto_connect = v.parse().unwrap_or_default(),
+                "auto-disconnect" => params.auto_disconnect = v.parse().unwrap_or_default(),
                 "ip-lease-time" => {
                     params.ip_lease_time = if !v.trim().is_empty() {
                         v.parse::<u64>().ok().map(Duration::from_secs)
@@ -657,6 +911,9 @@ impl TunnelParams {
                 "allow-forwarding" => params.allow_forwarding = v.parse().unwrap_or_default(),
                 "tls-version-max" => params.tls_version_max = v.parse().unwrap_or_default(),
                 "client-logging-data" => params.client_logging_data = Some(v.into()),
+                "use-internal-gateway-ip" => params.use_internal_gateway_ip = v.parse().unwrap_or_default(),
+                "notification-level" => params.notification_level = v.parse().unwrap_or_default(),
+                "user-defined-factor" => params.user_defined_factor = Some(v).filter(|v| !v.is_empty()),
                 "mfa-code" => params.mfa_code = Some(v),
                 other => {
                     warn!("Ignoring unknown option: {}", other);
@@ -723,6 +980,7 @@ impl TunnelParams {
         )?;
         writeln!(buf, "no-dns={}", self.no_dns)?;
         writeln!(buf, "no-split-dns={}", self.no_split_dns)?;
+        writeln!(buf, "dns-resolver={}", self.dns_resolver)?;
         writeln!(buf, "ignore-server-cert={}", self.ignore_server_cert)?;
         writeln!(buf, "tunnel-type={}", self.tunnel_type.as_str())?;
         writeln!(
@@ -749,6 +1007,7 @@ impl TunnelParams {
             writeln!(buf, "if-name={if_name}")?;
         }
         writeln!(buf, "keychain={}", self.keychain)?;
+        writeln!(buf, "ike-version={}", self.ike_version)?;
         writeln!(buf, "ike-lifetime={}", self.ike_lifetime.as_secs())?;
         writeln!(buf, "ike-persist={}", self.ike_persist)?;
         writeln!(buf, "log-level={}", self.log_level)?;
@@ -763,6 +1022,7 @@ impl TunnelParams {
         }
 
         writeln!(buf, "auto-connect={}", self.auto_connect)?;
+        writeln!(buf, "auto-disconnect={}", self.auto_disconnect)?;
         writeln!(
             buf,
             "ip-lease-time={}",
@@ -773,15 +1033,22 @@ impl TunnelParams {
         writeln!(buf, "transport-type={}", self.transport_type)?;
         writeln!(buf, "allow-forwarding={}", self.allow_forwarding)?;
         writeln!(buf, "tls-version-max={}", self.tls_version_max)?;
+        writeln!(buf, "use-internal-gateway-ip={}", self.use_internal_gateway_ip)?;
 
         if let Some(ref client_logging_data) = self.client_logging_data {
             writeln!(buf, "client-logging-data={}", client_logging_data.display())?;
         }
 
+        writeln!(buf, "notification-level={}", self.notification_level)?;
+
+        if let Some(ref user_defined_factor) = self.user_defined_factor {
+            writeln!(buf, "user-defined-factor={user_defined_factor}")?;
+        }
+
         PathBuf::from(&self.config_file).parent().iter().for_each(|dir| {
             let _ = fs::create_dir_all(dir);
         });
-        fs::write(&self.config_file, buf.into_inner())?;
+        Platform::get().write_private_file(&self.config_file, &buf.into_inner())?;
 
         Ok(())
     }
@@ -805,25 +1072,6 @@ impl TunnelParams {
         Self::default_config_dir().join("snx-rs.conf")
     }
 
-    pub fn profile_order_path() -> PathBuf {
-        Self::default_config_dir().join("profiles.order")
-    }
-
-    pub fn load_profile_order() -> Vec<Uuid> {
-        fs::read_to_string(Self::profile_order_path())
-            .ok()
-            .map(|s| s.lines().filter_map(|l| l.trim().parse().ok()).collect())
-            .unwrap_or_default()
-    }
-
-    pub fn save_profile_order(order: &[Uuid]) -> anyhow::Result<()> {
-        let dir = default_config_dir_cached();
-        fs::create_dir_all(&dir)?;
-        let body: String = order.iter().map(|u| format!("{u}\n")).collect();
-        fs::write(dir.join("profiles.order"), body)?;
-        Ok(())
-    }
-
     pub fn load_all_from<P: AsRef<Path>>(path: P) -> Vec<Self> {
         let mut result = Vec::new();
 
@@ -837,26 +1085,6 @@ impl TunnelParams {
             }
         }
 
-        let order = Self::load_profile_order();
-        result.sort_by(|a, b| {
-            let ai = order.iter().position(|id| *id == a.profile_id);
-            let bi = order.iter().position(|id| *id == b.profile_id);
-            match (ai, bi) {
-                (Some(x), Some(y)) => x.cmp(&y),
-                (Some(_), None) => Ordering::Less,
-                (None, Some(_)) => Ordering::Greater,
-                // unknown to the order file: default goes first, rest alphabetical
-                (None, None) => {
-                    if a.profile_id == DEFAULT_PROFILE_UUID {
-                        Ordering::Less
-                    } else if b.profile_id == DEFAULT_PROFILE_UUID {
-                        Ordering::Greater
-                    } else {
-                        a.profile_name.cmp(&b.profile_name)
-                    }
-                }
-            }
-        });
         result
     }
 }
@@ -886,16 +1114,19 @@ mod tests {
             ignore_routes: vec![Ipv4Net::new(Ipv4Addr::new(21, 22, 23, 24), 24).unwrap()],
             no_dns: true,
             no_split_dns: true,
+            dns_resolver: DnsResolver::ResolvConf,
             ignore_server_cert: true,
             tunnel_type: TunnelType::SSL,
             ca_cert: vec![PathBuf::from("ca.cert")],
             login_type: "vpn_test".to_string(),
             cert_type: CertType::Pkcs8,
             cert_path: Some(PathBuf::from("cert.pem")),
+            cert_data: None,
             cert_password: Some("password".into()),
             cert_id: Some("id".to_string()),
             if_name: Some("ifname".to_string()),
             keychain: false,
+            ike_version: IkeVersion::V2,
             ike_lifetime: Duration::from_secs(100),
             ike_persist: true,
             client_mode: "client_mode".to_string(),
@@ -906,6 +1137,7 @@ mod tests {
             port_knock: true,
             locale: Some("ja_JP".to_string()),
             auto_connect: true,
+            auto_disconnect: true,
             ip_lease_time: Some(Duration::from_secs(500)),
             disable_ipv6: true,
             mtu: 2000,
@@ -915,6 +1147,9 @@ mod tests {
             mfa_code: None,
             reg_key: None,
             client_logging_data: None,
+            use_internal_gateway_ip: true,
+            notification_level: NotificationLevel::Standard,
+            user_defined_factor: Some("certificate".to_string()),
             config_file: temp_path.to_owned(),
         };
 
@@ -922,5 +1157,27 @@ mod tests {
 
         let loaded = TunnelParams::load(&temp_path).unwrap();
         assert_eq!(loaded, params);
+    }
+
+    #[test]
+    fn test_cert_data_serde() {
+        let params = TunnelParams {
+            cert_data: Some(vec![0u8, 1, 0xfe, 0xff].into()),
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&params).unwrap();
+        assert!(json.contains("\"cert_data\":\"AAH+/w==\""));
+        let decoded = serde_json::from_str::<TunnelParams>(&json).unwrap();
+        assert_eq!(decoded.cert_data.unwrap().expose_secret(), &[0u8, 1, 0xfe, 0xff]);
+
+        let mut value = serde_json::to_value(TunnelParams::default()).unwrap();
+        assert!(value.get("cert_data").is_none());
+        value.as_object_mut().unwrap().remove("cert_data");
+        assert!(
+            serde_json::from_value::<TunnelParams>(value)
+                .unwrap()
+                .cert_data
+                .is_none()
+        );
     }
 }

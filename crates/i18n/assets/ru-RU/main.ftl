@@ -9,7 +9,7 @@ button-close = Закрыть
 label-server-address = Адрес VPN-сервера
 label-auth-method = Метод аутентификации
 label-tunnel-type = Тип туннеля
-label-cert-auth-type = Тип сертификата
+label-cert-source = Источник сертификата
 label-icon-theme = Тема иконок
 label-color-theme = Цветовая тема
 label-username = Имя пользователя
@@ -17,6 +17,7 @@ label-username-required = Для аутентификации требуется
 label-password = Пароль
 label-no-dns = Не изменять настройки DNS-серверов
 label-no-split-dns = Отключить раздельный DNS для systemd-resolved
+label-dns-resolver = DNS-резолвер
 label-dns-servers = Дополнительные DNS-серверы
 label-ignored-dns-servers = Игнорируемые DNS-серверы
 label-search-domains = Дополнительные домены поиска
@@ -28,6 +29,7 @@ label-password-factor = Индекс фактора пароля, 1..N
 label-keychain = Хранить пароль пользователя в хранилище ключей
 label-ike-lifetime = Время жизни IPsec IKE SA, секунды
 label-ike-persist = Сохранять сессию IPsec IKE и переподключаться автоматически
+label-ike-version = Версия протокола IKE
 label-no-keepalive = Отключить пакеты keepalive IPsec
 label-port-knock = Включить NAT-T port knocking
 label-no-routing = Игнорировать все полученные маршруты
@@ -44,6 +46,7 @@ label-language = Язык
 label-system-default = Системный по умолчанию
 label-username-password = Имя пользователя и пароль
 label-auto-connect = Автоматически подключаться при запуске
+label-auto-disconnect = Автоматически отключаться при выходе
 label-ip-lease-time = Пользовательское время аренды IP, секунды
 label-disable-ipv6 = Отключать IPv6, когда включён маршрут по умолчанию
 label-mtu = MTU
@@ -59,8 +62,10 @@ label-select-file = Выбрать файл
 label-ca-cert-files = Сертификаты X.509
 label-allow-forwarding = Разрешить пересылку пакетов для интерфейса туннеля
 label-tls-version-max = Максимальная версия TLS
+label-use-internal-gateway-ip = Использовать внутренний IP-адрес шлюза
 label-pin-required = PIN-код требуется для аутентификации устройства HSM
 label-pin = PIN-код
+label-notification-level = Уровень уведомлений
 
 # Tabs and expanders
 tab-general = Основные
@@ -68,6 +73,7 @@ tab-advanced = Дополнительно
 expand-dns = DNS
 expand-routing = Маршрутизация
 expand-certificates = Сертификаты
+expand-ipsec = IPsec
 expand-misc = Прочие настройки
 expand-ui = Настройки интерфейса
 
@@ -103,9 +109,12 @@ error-endless-challenges = Бесконечный цикл запросов им
 error-no-pkcs12 = Не указан путь к PKCS12 и пароль
 error-no-pkcs8 = Не указан путь к PKCS8 PEM
 error-no-pkcs11 = Не указан PIN-код PKCS11
+error-untrusted-pkcs11-driver = Драйвер PKCS11 {$path} не является доверенным: укажите имя библиотеки или абсолютный путь, который могут изменять только администраторы
+error-cannot-read-cert = Не удаётся прочитать клиентский сертификат: {$path}
 error-no-ipsec-session = Нет сессии IPsec
 error-request-failed-error-code = Ошибка запроса, код ошибки: {$error_code}
 error-no-root-privileges = Эта программа должна быть запущена с правами root!
+error-no-net-admin-capability = Для работы программы требуются права root или возможность CAP_NET_ADMIN!
 error-missing-required-parameters = Отсутствуют обязательные параметры: имя сервера и/или тип входа!
 error-missing-server-name = Отсутствует обязательный параметр: имя сервера!
 error-no-connector-for-challenge-code = Нет коннектора для отправки кода запроса!
@@ -140,11 +149,18 @@ error-not-implemented = Не реализовано
 error-unknown-packet-type = Неизвестный тип пакета
 error-no-sender = Нет отправителя
 error-empty-ccc-session = Пустая сессия CCC
+error-no-om-session = В ответе нет сессии, возможно, на VPN-сервере закончились лицензии OM
+error-no-office-mode-kernel-transport = Шлюз не назначил адрес Office Mode, для этого требуется транспорт tcpt или udp
 error-identity-timeout = Таймаут при ожидании ответа идентификации, правильный ли тип входа?
 error-invalid-transport-type = Неверный тип транспорта
+error-invalid-ike-version = Неверная версия IKE
+error-invalid-dns-resolver = Неверный DNS-резолвер
+error-netns-shared-resolv-conf = systemd-resolved работает в другом сетевом пространстве имён, которое использует общий /etc/resolv.conf с текущим. Создайте /etc/netns/<name>/resolv.conf для пространства имён или задайте параметр dns-resolver.
 error-invalid-tls-version-max = Неверная максимальная версия TLS
 error-certificate-verify-failed = Проверка TLS-сертификата не удалась. Сертификат сервера недействителен, истёк или не является доверенным.
 error-invalid-gateway-info = Неверный ответ с информацией о шлюзе
+error-invalid-notification-level = Неверный уровень уведомлений
+error-unsupported-login-type = Неподдерживаемый тип входа
 
 # Placeholder texts
 placeholder-domains = Домены через запятую
@@ -169,6 +185,22 @@ transport-type-kernel = UDP XFRM
 transport-type-tcpt = TCPT TUN
 transport-type-udp = UDP TUN
 
+# IKE versions
+ike-version-autodetect = Автоопределение
+ike-version-1 = IKEv1
+ike-version-2 = IKEv2
+
+# DNS resolvers
+dns-resolver-autodetect = Автоопределение
+dns-resolver-systemd-resolved = systemd-resolved
+dns-resolver-resolv-conf = /etc/resolv.conf
+
+# Notification levels
+notification-level-off = Выключено
+notification-level-minimal = Минимальный
+notification-level-standard = Стандартный
+notification-level-verbose = Подробный
+
 # Icon themes
 theme-autodetect = Автоопределение
 theme-dark = Тёмная
@@ -187,6 +219,8 @@ about-license = Лицензия
 # Authentication
 auth-dialog-title = Фактор аутентификации VPN
 auth-dialog-message = Пожалуйста, введите ваш фактор аутентификации:
+auth-save-credentials = Сохранить учётные данные
+auth-save-plain-text-warning = Пароль будет сохранён в открытом виде
 
 # Status dialog
 status-dialog-title = Информация о соединении
@@ -226,6 +260,18 @@ info-rate-received = Скорость приёма
 info-rate-sent = Скорость передачи
 info-packets-received = Принято пакетов
 info-packets-sent = Отправлено пакетов
+info-ike-initiator-spi = SPI инициатора IKE SA
+info-ike-responder-spi = SPI ответчика IKE SA
+info-ike-lifetime = Время жизни IKE SA
+info-ike-timestamp = Метка времени IKE SA
+info-ike-expiration = Истечение IKE SA
+info-esp-spi-in = Входящий SPI ESP
+info-esp-spi-out = Исходящий SPI ESP
+info-esp-encryption-in = Входящее шифрование ESP
+info-esp-authentication-in = Входящая аутентификация ESP
+info-esp-encryption-out = Исходящее шифрование ESP
+info-esp-authentication-out = Исходящая аутентификация ESP
+info-ipsec-sa = IPsec SA
 
 # CLI Messages
 cli-identity-provider-auth = Для аутентификации через провайдера идентификации откройте следующий URL в браузере:
@@ -235,9 +281,15 @@ cli-another-instance-running = Другая копия snx-rs уже запущ�
 cli-app-terminated = Приложение завершено по сигналу
 cli-mobile-access-auth = Для аутентификации мобильного доступа войдите на { $url }, затем найдите пароль пользователя в шестнадцатеричном виде в исходном коде HTML страницы и введите его здесь.
 cli-certificate-enrolled = Сертификат успешно зарегистрирован.
+cli-no-ike-state = Нет состояния IKE SA!
+cli-rekey-state-pending = Состояние IKE SA ещё не изменилось, показано предыдущее состояние
 
 # Connection Messages
 connection-connected-to = Подключено к {$server}
+connection-connecting-to = Подключение к {$server}
+connection-disconnected-from = Отключено от {$server}
+connection-disconnecting-ike-expiry = Скоро произойдёт отключение из-за истечения IKE SA
+connection-rekeyed = Ключи туннеля IPsec успешно обновлены
 
 # Languages
 language-cs-CZ = Чешский

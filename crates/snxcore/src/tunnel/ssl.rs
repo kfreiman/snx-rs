@@ -294,7 +294,7 @@ impl SslTunnel {
         };
 
         configurator.configure(&config).await?;
-        self.routing_configurator = Some(configurator);
+        self.routing_configurator = Some(Box::new(configurator));
 
         Ok(())
     }
@@ -439,6 +439,7 @@ impl VpnTunnel for SslTunnel {
             profile_id: self.params.profile_id,
             profile_name: self.params.profile_name.clone(),
             live: Default::default(),
+            ike_state: None, // apparently no IKE state for SSL tunnel :)
         };
 
         let _ = event_sender.send(TunnelEvent::Connected(Box::new(info))).await;

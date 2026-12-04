@@ -21,7 +21,7 @@ use crate::{
     },
     platform::{
         DeviceConfig, IPsecConfigurator, NetworkInterface, Platform, PlatformAccess, ResolverConfig, RoutingConfig,
-        UdpEncapType, UdpSocketExt,
+        RoutingConfigurator, UdpEncapType, UdpSocketExt,
     },
     tunnel::{
         GatewayConnector, TunnelCommand, TunnelEvent, VpnTunnel,
@@ -31,7 +31,7 @@ use crate::{
 };
 
 pub(crate) struct NativeIPsecTunnel {
-    xfrm_configurator: Box<dyn IPsecConfigurator + Send + Sync>,
+    configurator: Box<dyn IPsecConfigurator + Send + Sync>,
     keepalive_runner: KeepaliveRunner,
     scv_runner: ScvRunner,
     natt_socket: Arc<UdpSocket>,
@@ -80,6 +80,7 @@ impl NativeIPsecTunnel {
             } else {
                 ready.clone()
             },
+            Some(KeepaliveRunner::KEEPALIVE_INTERVAL),
         );
 
         let scv_runner = ScvRunner::new(
@@ -88,7 +89,13 @@ impl NativeIPsecTunnel {
             ready.clone(),
         );
 
-        let natt_socket = UdpSocket::bind("0.0.0.0:0").await?;
+        let natt_socket = if let Ok(socket) = UdpSocket::bind("0.0.0.0:4500").await {
+            socket
+        } else {
+            warn!("UDP bind to port 4500 failed, falling back to ephemeral port");
+            UdpSocket::bind("0.0.0.0:0").await?
+        };
+
         natt_socket.set_encapsulation(UdpEncapType::EspInUdp)?;
 
         let device_config = DeviceConfig {
@@ -112,7 +119,7 @@ impl NativeIPsecTunnel {
         configurator.configure().await?;
 
         Ok(Self {
-            xfrm_configurator: Box::new(configurator),
+            configurator: Box::new(configurator),
             keepalive_runner,
             scv_runner,
             natt_socket: Arc::new(natt_socket),
@@ -199,7 +206,7 @@ impl NativeIPsecTunnel {
                 .inspect_err(|e| warn!("{e}"));
         }
 
-        self.xfrm_configurator.cleanup().await;
+        self.configurator.cleanup().await;
     }
 }
 
@@ -253,6 +260,7 @@ impl VpnTunnel for NativeIPsecTunnel {
             profile_id: self.params.profile_id,
             profile_name: self.params.profile_name.clone(),
             live: Default::default(),
+            ike_state: Some(session.to_ike_state()),
         };
         let _ = event_sender.send(TunnelEvent::Connected(Box::new(info))).await;
 
@@ -281,10 +289,9 @@ impl VpnTunnel for NativeIPsecTunnel {
                             session.lifetime.as_secs()
                         );
                         self.ready.store(false, Ordering::SeqCst);
-                        let _ = self.xfrm_configurator.rekey(&session).await;
+                        let _ = self.configurator.rekey(&session).await;
                         self.ready.store(true, Ordering::SeqCst);
-                        let address = Ipv4Net::with_netmask(session.address, session.netmask).unwrap_or(ip_address);
-                        let _ = event_sender.send(TunnelEvent::Rekeyed(address)).await;
+                        let _ = event_sender.send(TunnelEvent::Rekeyed(session)).await;
                     }
                 }
             }

@@ -3,7 +3,7 @@ use std::{future::Future, path::Path, sync::Arc};
 use clap::{CommandFactory, Parser};
 use futures::pin_mut;
 use i18n::tr;
-use secrecy::ExposeSecret;
+use secrecy::{ExposeSecret, SecretString};
 use snxcore::{
     model::{
         MfaType, PromptInfo, SessionState,
@@ -12,10 +12,9 @@ use snxcore::{
     },
     otp::OtpListener,
     platform::{NetworkInterface, Platform, PlatformAccess, SingleInstance},
-    prompt::{SecurePrompt, TtyPrompt},
+    prompt::{SecurePrompt, TtyPrompt, get_password_factor_input},
     server::CommandServer,
     tunnel::{TunnelCommand, TunnelConnectorFactory, TunnelEvent, connector::CheckPointConnectorFactory},
-    util,
 };
 use tokio::sync::mpsc;
 use tracing::{debug, metadata::LevelFilter, warn};
@@ -68,8 +67,8 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    if cmdline_params.mode.requires_root() && !Platform::get().is_root() {
-        anyhow::bail!(tr!("error-no-root-privileges"));
+    if cmdline_params.mode.requires_root() {
+        Platform::get().check_privileges()?;
     }
 
     #[cfg(target_os = "windows")]
@@ -203,7 +202,9 @@ fn process_cert_response(path: &Path, resp: CertificateResponse) -> anyhow::Resu
     if resp.error_code == 0
         && let Some(binary) = resp.binary
     {
-        std::fs::write(path, util::snx_deobfuscate(binary)?)?;
+        let mut decoded = hex::decode(&binary)?;
+        decoded.reverse();
+        std::fs::write(path, decoded)?;
         println!("{}", tr!("cli-certificate-enrolled"));
         Ok(())
     } else {
@@ -245,6 +246,8 @@ where
         anyhow::bail!(tr!("error-missing-required-parameters"));
     }
 
+    params.load_cert_data().await?;
+
     if params.cert_type == CertType::Pkcs11 && params.cert_password.is_none() {
         let prompt = PromptInfo::new(tr!("label-pin-required"), tr!("label-pin"));
         match tty_prompt.get_secure_input(prompt).await {
@@ -259,6 +262,10 @@ where
 
     let connector = factory.new_gateway_connector(params.clone());
     let info = connector.get_gateway_information().await?;
+
+    if !info.is_supported_login_type(&params.login_type) {
+        anyhow::bail!(tr!("error-unsupported-login-type"));
+    }
 
     let mfa_prompts = info.get_login_prompts(&params.login_type);
 
@@ -282,37 +289,31 @@ where
     while let SessionState::PendingChallenge(challenge) = session.state.clone() {
         match challenge.mfa_type {
             MfaType::PasswordInput => {
-                let prompt_info = mfa_prompts
-                    .get(mfa_index)
-                    .cloned()
-                    .unwrap_or_else(|| PromptInfo::new("", &challenge.prompt));
-
                 mfa_index += 1;
 
-                let input = if !params.password.expose_secret().is_empty() && mfa_index == params.password_factor {
-                    Ok(params.password.expose_secret().to_owned())
-                } else if let Some(ref mfa_code) = params.mfa_code
-                    && mfa_index != params.password_factor
-                {
-                    Ok(mfa_code.clone())
-                } else {
-                    tty_prompt.get_secure_input(prompt_info).await
-                };
+                let input = get_password_factor_input(
+                    &tty_prompt,
+                    &params,
+                    &challenge,
+                    &mfa_prompts,
+                    mfa_index,
+                    &SecretString::default(),
+                )
+                .await?;
 
-                match input {
-                    Ok(input) => {
-                        session = tunnel_connector.challenge_code(session, &input).await?;
-                    }
-                    Err(e) => {
-                        return Err(e);
-                    }
-                }
+                let user_name = input.user_name.unwrap_or_else(|| params.user_name.clone());
+
+                session = tunnel_connector
+                    .challenge_code(session, user_name.trim(), input.secret.expose_secret())
+                    .await?;
             }
             MfaType::IdentityProvider => {
                 println!("{}", tr!("cli-identity-provider-auth"));
                 println!("{}", challenge.prompt);
                 let otp = OtpListener::new().await?.acquire_otp().await?;
-                session = tunnel_connector.challenge_code(session, &otp).await?;
+                session = tunnel_connector
+                    .challenge_code(session, &params.user_name, &otp)
+                    .await?;
             }
             MfaType::MobileAccess => {
                 let prompt_info = PromptInfo::new(
@@ -320,12 +321,9 @@ where
                     tr!("label-password"),
                 );
                 let input = tty_prompt.get_secure_input(prompt_info).await?;
-                session = tunnel_connector.challenge_code(session, &input).await?;
-            }
-            MfaType::UserNameInput => {
-                let prompt_info = PromptInfo::new(tr!("label-username-required"), &challenge.prompt);
-                let input = tty_prompt.get_plain_input(prompt_info).await?;
-                session = tunnel_connector.challenge_code(session, &input).await?;
+                session = tunnel_connector
+                    .challenge_code(session, &params.user_name, &input)
+                    .await?;
             }
         }
     }
@@ -351,7 +349,10 @@ where
 
     tokio::spawn(async move {
         while let Some(event) = event_receiver.recv().await {
-            let _ = tunnel_connector.handle_tunnel_event(event.clone()).await;
+            let _ = tunnel_connector
+                .handle_tunnel_event(event.clone())
+                .await
+                .inspect_err(|e| warn!("{e}"));
 
             match event {
                 TunnelEvent::Connected(info) => {

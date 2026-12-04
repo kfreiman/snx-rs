@@ -9,7 +9,7 @@ button-close = Zamknij
 label-server-address = Adres serwera VPN
 label-auth-method = Metoda uwierzytelniania
 label-tunnel-type = Typ tunelu
-label-cert-auth-type = Typ certyfikatu
+label-cert-source = Źródło certyfikatu
 label-icon-theme = Motyw ikon
 label-color-theme = Motyw kolorów
 label-username = Nazwa użytkownika
@@ -17,6 +17,7 @@ label-username-required = Nazwa użytkownika jest wymagana do uwierzytelnienia
 label-password = Hasło
 label-no-dns = Nie zmieniaj konfiguracji resolvera DNS
 label-no-split-dns = Wyłącz podzielony DNS dla systemd-resolved
+label-dns-resolver = Resolver DNS
 label-dns-servers = Dodatkowe serwery DNS
 label-ignored-dns-servers = Ignorowane serwery DNS
 label-search-domains = Dodatkowe domeny wyszukiwania
@@ -28,6 +29,7 @@ label-password-factor = Indeks współczynnika hasła, 1..N
 label-keychain = Przechowuj hasło użytkownika w schowku kluczy
 label-ike-lifetime = Czas życia IPsec IKE SA, sekundy
 label-ike-persist = Zapisz sesję IPsec IKE
+label-ike-version = Wersja protokołu IKE
 label-no-keepalive = Wyłącz pakiety keepalive IPsec
 label-port-knock = Włącz port knocking NAT-T
 label-no-routing = Ignoruj wszystkie nabyte trasy
@@ -44,6 +46,7 @@ label-language = Język
 label-system-default = Domyślny systemowy
 label-username-password = Nazwa użytkownika i hasło
 label-auto-connect = Automatycznie łącz przy starcie
+label-auto-disconnect = Automatycznie rozłączaj przy zamknięciu
 label-ip-lease-time = Niestandardowy czas dzierżawy IP, sekundy
 label-disable-ipv6 = Trasa domyślna wyłącza IPv6
 label-mtu = MTU
@@ -59,8 +62,10 @@ label-select-file = Wybierz plik
 label-ca-cert-files = Certyfikaty X.509
 label-allow-forwarding = Zezwól na przekazywanie pakietów
 label-tls-version-max = Maksymalna wersja TLS
+label-use-internal-gateway-ip = Użyj wewnętrznego adresu IP bramy
 label-pin-required = Kod PIN jest wymagany do uwierzytelniania urządzenia HSM
 label-pin = PIN
+label-notification-level = Poziom powiadomień
 
 # Tabs and expanders
 tab-general = Ogólne
@@ -68,6 +73,7 @@ tab-advanced = Zaawansowane
 expand-dns = DNS
 expand-routing = Routing
 expand-certificates = Certyfikaty
+expand-ipsec = IPsec
 expand-misc = Ustawienia dodatkowe
 expand-ui = Interfejs użytkownika
 
@@ -103,9 +109,12 @@ error-endless-challenges = Nieskończona pętla wyzwań nazwy użytkownika
 error-no-pkcs12 = Nie podano ścieżki PKCS12 i hasła
 error-no-pkcs8 = Nie podano ścieżki PKCS8 PEM
 error-no-pkcs11 = Nie podano kodu PIN PKCS11
+error-untrusted-pkcs11-driver = Sterownik PKCS11 {$path} nie jest zaufany: użyj nazwy biblioteki lub ścieżki bezwzględnej, którą mogą modyfikować tylko administratorzy
+error-cannot-read-cert = Nie można odczytać certyfikatu klienta: {$path}
 error-no-ipsec-session = Brak sesji IPsec
 error-request-failed-error-code = Żądanie nie powiodło się, kod błędu: {$error_code}
 error-no-root-privileges = Ten program musi być uruchomiony jako użytkownik root!
+error-no-net-admin-capability = Ten program wymaga uprawnień roota lub uprawnienia CAP_NET_ADMIN!
 error-missing-required-parameters = Brak wymaganych parametrów: nazwa serwera i/lub typ dostępu!
 error-missing-server-name = Brak wymaganego parametru: nazwa serwera!
 error-no-connector-for-challenge-code = Brak łącznika do wysłania kodu wyzwania!
@@ -140,11 +149,18 @@ error-not-implemented = Nie zaimplementowano
 error-unknown-packet-type = Nieznany typ pakietu
 error-no-sender = Brak nadawcy
 error-empty-ccc-session = Pusta sesja CCC
+error-no-om-session = Brak sesji w odpowiedzi, na serwerze VPN mogły skończyć się licencje OM
+error-no-office-mode-kernel-transport = Brama nie przydzieliła adresu Office Mode, co wymaga transportu tcpt lub udp
 error-identity-timeout = Przekroczenie czasu oczekiwania na odpowiedź tożsamości, czy typ dostępu jest poprawny?
 error-invalid-transport-type = Nieprawidłowy typ transportu
+error-invalid-ike-version = Nieprawidłowa wersja IKE
+error-invalid-dns-resolver = Nieprawidłowy resolver DNS
+error-netns-shared-resolv-conf = systemd-resolved działa w innej sieciowej przestrzeni nazw, która współdzieli /etc/resolv.conf z bieżącą. Utwórz /etc/netns/<name>/resolv.conf dla przestrzeni nazw lub ustaw opcję dns-resolver.
 error-invalid-tls-version-max = Nieprawidłowa maksymalna wersja TLS
 error-certificate-verify-failed = Weryfikacja certyfikatu TLS nie powiodła się. Certyfikat serwera jest nieprawidłowy, wygasł lub nie jest zaufany.
 error-invalid-gateway-info = Nieprawidłowa odpowiedź z informacjami o bramie
+error-invalid-notification-level = Nieprawidłowy poziom powiadomień
+error-unsupported-login-type = Nieobsługiwany typ logowania
 
 # Placeholder texts
 placeholder-domains = Domeny oddzielone przecinkami
@@ -168,6 +184,22 @@ transport-type-autodetect = Automatyczne wykrywanie
 transport-type-kernel = UDP XFRM
 transport-type-tcpt = TCPT TUN
 transport-type-udp = UDP TUN
+
+# IKE versions
+ike-version-autodetect = Automatyczne wykrywanie
+ike-version-1 = IKEv1
+ike-version-2 = IKEv2
+
+# DNS resolvers
+dns-resolver-autodetect = Automatyczne wykrywanie
+dns-resolver-systemd-resolved = systemd-resolved
+dns-resolver-resolv-conf = /etc/resolv.conf
+
+# Notification levels
+notification-level-off = Wyłączone
+notification-level-minimal = Minimalny
+notification-level-standard = Standardowy
+notification-level-verbose = Szczegółowy
 
 # Icon themes
 theme-autodetect = Automatyczne wykrywanie
@@ -196,6 +228,18 @@ info-rate-received = Prędkość odbioru
 info-rate-sent = Prędkość wysyłania
 info-packets-received = Odebrane pakiety
 info-packets-sent = Wysłane pakiety
+info-ike-initiator-spi = SPI inicjatora IKE SA
+info-ike-responder-spi = SPI odpowiadającego IKE SA
+info-ike-lifetime = Czas życia IKE SA
+info-ike-timestamp = Znacznik czasu IKE SA
+info-ike-expiration = Wygaśnięcie IKE SA
+info-esp-spi-in = Przychodzące SPI ESP
+info-esp-spi-out = Wychodzące SPI ESP
+info-esp-encryption-in = Przychodzące szyfrowanie ESP
+info-esp-authentication-in = Przychodzące uwierzytelnianie ESP
+info-esp-encryption-out = Wychodzące szyfrowanie ESP
+info-esp-authentication-out = Wychodzące uwierzytelnianie ESP
+info-ipsec-sa = IPsec SA
 
 # Application
 app-title = Klient VPN SNX-RS
@@ -210,6 +254,8 @@ about-license = Licencja
 # Authentication
 auth-dialog-title = Czynnik uwierzytelniania VPN
 auth-dialog-message = Wprowadź swój czynnik uwierzytelniania:
+auth-save-credentials = Zapisz dane logowania
+auth-save-plain-text-warning = Hasło zostanie zapisane jako zwykły tekst
 
 # Status dialog
 status-dialog-title = Informacje o połączeniu
@@ -235,9 +281,15 @@ cli-another-instance-running = Inna instancja snx-rs jest już uruchomiona
 cli-app-terminated = Aplikacja zakończona przez sygnał
 cli-mobile-access-auth = Aby uwierzytelnić dostęp mobilny, zaloguj się na { $url }, następnie znajdź hasło użytkownika w formie hex w źródle HTML strony i wprowadź je tutaj.
 cli-certificate-enrolled = Certyfikat został pomyślnie zarejestrowany.
+cli-no-ike-state = Brak stanu IKE SA!
+cli-rekey-state-pending = Stan IKE SA jeszcze się nie zmienił, wyświetlany jest poprzedni stan
 
 # Connection Messages
 connection-connected-to = Połączono z {$server}
+connection-connecting-to = Łączenie z {$server}
+connection-disconnected-from = Rozłączono z {$server}
+connection-disconnecting-ike-expiry = Wkrótce nastąpi rozłączenie z powodu wygaśnięcia IKE SA
+connection-rekeyed = Klucze tunelu IPsec zostały pomyślnie odnowione
 
 # Languages
 language-cs-CZ = Czeski

@@ -1,9 +1,11 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use anyhow::{Context, anyhow};
+use bytes::Bytes;
 use futures::{SinkExt, StreamExt};
 use i18n::tr;
 use interprocess::local_socket::traits::tokio::Listener;
+use ipnet::Ipv4Net;
 use tokio::sync::{mpsc, oneshot};
 use tracing::{debug, warn};
 
@@ -29,6 +31,7 @@ enum ConnectorRequest {
     },
     ChallengeCode {
         session: Arc<TunnelSession>,
+        user_name: String,
         code: String,
         reply: oneshot::Sender<anyhow::Result<Arc<TunnelSession>>>,
         cancel: oneshot::Receiver<()>,
@@ -47,6 +50,9 @@ enum ConnectorRequest {
     },
     TerminateTunnel {
         signout: bool,
+        reply: oneshot::Sender<anyhow::Result<()>>,
+    },
+    Rekey {
         reply: oneshot::Sender<anyhow::Result<()>>,
     },
 }
@@ -81,11 +87,13 @@ impl ConnectorHandle {
     async fn challenge_code(
         &self,
         session: Arc<TunnelSession>,
+        user_name: String,
         code: String,
         cancel: oneshot::Receiver<()>,
     ) -> anyhow::Result<Arc<TunnelSession>> {
         self.send_recv(|reply| ConnectorRequest::ChallengeCode {
             session,
+            user_name,
             code,
             reply,
             cancel,
@@ -119,6 +127,9 @@ impl ConnectorHandle {
         self.send_recv(|reply| ConnectorRequest::TerminateTunnel { signout, reply })
             .await
     }
+    async fn rekey(&self) -> anyhow::Result<()> {
+        self.send_recv(|reply| ConnectorRequest::Rekey { reply }).await
+    }
 }
 
 fn spawn_connector_actor(mut connector: Box<dyn TunnelConnector + Send>) -> ConnectorHandle {
@@ -138,13 +149,14 @@ fn spawn_connector_actor(mut connector: Box<dyn TunnelConnector + Send>) -> Conn
                 }
                 ConnectorRequest::ChallengeCode {
                     session,
+                    user_name,
                     code,
                     reply,
                     cancel,
                 } => {
                     let res = tokio::select! {
                         _ = cancel => Err(anyhow!(tr!("error-connection-cancelled"))),
-                        res = connector.challenge_code(session, &code) => res,
+                        res = connector.challenge_code(session, &user_name, &code) => res,
                     };
                     let _ = reply.send(res);
                 }
@@ -156,13 +168,16 @@ fn spawn_connector_actor(mut connector: Box<dyn TunnelConnector + Send>) -> Conn
                     let _ = reply.send(connector.create_tunnel(session, command_sender).await);
                 }
                 ConnectorRequest::HandleEvent { event, reply } => {
-                    let _ = reply.send(connector.handle_tunnel_event(event).await);
+                    let _ = reply.send(connector.handle_tunnel_event(event).await.inspect_err(|e| warn!("{e}")));
                 }
                 ConnectorRequest::DeleteSession { reply } => {
                     let _ = reply.send(connector.delete_session().await);
                 }
                 ConnectorRequest::TerminateTunnel { signout, reply } => {
                     let _ = reply.send(connector.terminate_tunnel(signout).await);
+                }
+                ConnectorRequest::Rekey { reply } => {
+                    let _ = reply.send(connector.rekey().await);
                 }
             }
         }
@@ -260,18 +275,16 @@ impl<F: TunnelConnectorFactory + Send + Sync + 'static> CommandServer<F> {
         });
 
         while let Ok(stream) = listener.accept().await {
-            // Drop peers the platform does not authorize (on macOS, anyone but root, the console user
-            // or an admin; elsewhere the socket's own security descriptor already gates access).
-            if !Platform::get().authorize_socket_peer(&stream) {
-                continue;
-            }
-
             let sender = event_sender.clone();
             let state = self.connection_state.clone();
 
             let factory = self.connector_factory.clone();
 
+            // Authorized inside the task, as the check may wait on D-Bus or a directory service.
             tokio::spawn(async move {
+                if !Platform::get().authorize_socket_peer(&stream).await {
+                    return Ok(());
+                }
                 let mut handler = ServerHandler::new(state, sender, factory);
                 handler.handle(stream).await
             });
@@ -302,10 +315,12 @@ impl<F: TunnelConnectorFactory + Send + Sync + 'static> CommandServer<F> {
                 g.status = ConnectionStatus::Connected(info);
             }
             TunnelEvent::Disconnected => state.reset(),
-            TunnelEvent::Rekeyed(address) => {
+            TunnelEvent::Rekeyed(session) => {
                 let mut g = state.lock();
                 if let ConnectionStatus::Connected(ref mut info) = g.status {
-                    info.ip_address = address;
+                    info.ip_address = Ipv4Net::with_netmask(session.address, session.netmask)
+                        .unwrap_or_else(|_| session.address.into());
+                    info.ike_state = Some(session.to_ike_state());
                 }
             }
             TunnelEvent::Rtt(rtt) => {
@@ -342,7 +357,7 @@ impl<F: TunnelConnectorFactory + Send + Sync + 'static> ServerHandler<F> {
         while let Some(Ok(packet)) = codec.next().await {
             let reply = self.handle_packet(&packet).await;
             let reply = serde_json::to_vec(&reply)?;
-            codec.send(reply.into()).await?;
+            codec.send(Bytes::from(reply)).await?;
         }
 
         Ok(())
@@ -370,13 +385,19 @@ impl<F: TunnelConnectorFactory + Send + Sync + 'static> ServerHandler<F> {
                 Err(e) => TunnelServiceResponse::Error(e.to_string()),
             },
             TunnelServiceRequest::GetStatus => TunnelServiceResponse::ConnectionStatus(self.get_status().await),
-            TunnelServiceRequest::ChallengeCode(code, _) => match self.challenge_code(&code).await {
-                Ok(response) => response,
-                Err(e) => {
-                    warn!("Challenge code error: {:#}", e);
-                    self.state.reset();
-                    TunnelServiceResponse::Error(e.to_string())
+            TunnelServiceRequest::ChallengeCode(code, params) => {
+                match self.challenge_code(&params.user_name, &code).await {
+                    Ok(response) => response,
+                    Err(e) => {
+                        warn!("Challenge code error: {:#}", e);
+                        self.state.reset();
+                        TunnelServiceResponse::Error(e.to_string())
+                    }
                 }
+            }
+            TunnelServiceRequest::Rekey => match self.rekey().await {
+                Ok(()) => TunnelServiceResponse::Ok,
+                Err(e) => TunnelServiceResponse::Error(e.to_string()),
             },
         }
     }
@@ -423,6 +444,16 @@ impl<F: TunnelConnectorFactory + Send + Sync + 'static> ServerHandler<F> {
 
         self.state.reset();
 
+        let info = self
+            .connector_factory
+            .new_gateway_connector(params.clone())
+            .get_gateway_information()
+            .await?;
+
+        if !info.is_supported_login_type(&params.login_type) {
+            anyhow::bail!(tr!("error-unsupported-login-type"));
+        }
+
         let connector = self.connector_factory.new_tunnel_connector(params.clone()).await?;
         let handle = spawn_connector_actor(connector);
 
@@ -447,7 +478,7 @@ impl<F: TunnelConnectorFactory + Send + Sync + 'static> ServerHandler<F> {
         self.connect_for_session(session, handle).await
     }
 
-    async fn challenge_code(&mut self, code: &str) -> anyhow::Result<TunnelServiceResponse> {
+    async fn challenge_code(&mut self, user_name: &str, code: &str) -> anyhow::Result<TunnelServiceResponse> {
         let (handle, session) = {
             let g = self.state.lock();
             (
@@ -459,7 +490,9 @@ impl<F: TunnelConnectorFactory + Send + Sync + 'static> ServerHandler<F> {
         let (cancel_tx, cancel_rx) = oneshot::channel();
         self.state.lock().cancel = Some(cancel_tx);
 
-        let new_session = handle.challenge_code(session, code.to_owned(), cancel_rx).await?;
+        let new_session = handle
+            .challenge_code(session, user_name.to_owned(), code.to_owned(), cancel_rx)
+            .await?;
 
         self.connect_for_session(new_session, handle).await
     }
@@ -492,5 +525,13 @@ impl<F: TunnelConnectorFactory + Send + Sync + 'static> ServerHandler<F> {
             }
         }
         status
+    }
+
+    async fn rekey(&mut self) -> anyhow::Result<()> {
+        if let Some(handle) = self.state.connector() {
+            handle.rekey().await
+        } else {
+            anyhow::bail!(tr!("error-no-connector"));
+        }
     }
 }

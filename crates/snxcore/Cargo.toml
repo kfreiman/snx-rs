@@ -36,7 +36,6 @@ libc = "0.2"
 base64 = "0.23"
 tracing = { version = "0.1", features = [] }
 async-trait = "0.1"
-async-recursion = "1"
 rand = "0.10"
 chrono = { version = "0.4", features = ["serde"] }
 passterm = "2"
@@ -45,38 +44,41 @@ num-traits = "0.2"
 parse_int = "0.9"
 byteorder = "1"
 uuid = { version = "1", features = ["v4", "v5", "serde"] }
-opener = { version = "0.8"}
-cached = {  version = "3",  features = ["async"] }
+opener = { version = "0.9"}
+cached = {  version = "4",  features = ["async"] }
 openssl = "0.10"
 itertools = "0.15"
 interprocess = { version = "2", features = ["tokio"] }
 hyper = { version = "1", default-features = false, features = ["server", "http1"] }
 hyper-util = "0.1"
 http-body-util = "0.1"
-rusqlite = { version = "0.40", features = [ "uuid" ] }
+rusqlite = { version = "0.43", features = [ "uuid" ] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus = { version = "5", default-features = false, features = ["tokio"] }
-secret-service = {  version = "5", features = ["rt-tokio-crypto-rust"] }
+zbus = { version = "6", default-features = false, features = ["tokio", "proxy"] }
+secret-service = {  version = "6", features = ["crypto-rust"] }
 sysctl = "0.7"
-rtnetlink = "0.23"
+rtnetlink = "0.24"
 xfrmnetlink = "0.4"
 netlink-packet-xfrm = "0.5"
-nix = { version = "0.31", features = ["fs", "user", "socket"] }
+nix = { version = "0.32", features = ["fs", "user", "socket"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-nix = { version = "0.31", features = ["user", "socket", "net", "fs"] }
+nix = { version = "0.32", features = ["user", "socket", "net", "fs"] }
 system-configuration = "0.8"
 security-framework = "3"
+hostname = "0.4"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 openssl = { version = "0.10", features = ["vendored"] }
-rusqlite = { version = "0.40", features = ["bundled"] }
-windows = { version = "0.62", features = [
+rusqlite = { version = "0.43", features = ["bundled"] }
+windows = { version = "0.101", features = [
     "Win32_System_Threading",
     "Win32_Foundation",
     "Win32_Security",
+    "Win32_Security_Authorization",
     "Win32_Security_Credentials",
+    "Win32_Storage_FileSystem",
     "Win32_System_SystemServices",
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",
@@ -93,5 +95,5 @@ tempfile = "3"
 tokio = { version = "1", features = ["test-util"] }
 
 [features]
-vendored-openssl = ["openssl/vendored"]
+vendored-openssl = ["openssl/vendored", "isakmp/vendored-openssl"]
 vendored-sqlite = ["rusqlite/bundled"]

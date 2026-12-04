@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::{collections::BTreeMap, net::Ipv4Addr, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use chrono::Local;
@@ -6,13 +6,16 @@ use snxcore::{
     browser::BrowserController,
     controller::{ServiceCommand, ServiceController},
     model::{
-        AuthenticatedSession, ConnectionInfo, ConnectionStatus, MfaChallenge, MfaType, PromptInfo, SessionState,
-        TunnelSession,
-        params::TunnelParams,
-        proto::{AuthResponse, CertificateResponse, ClientSettingsResponse, GatewayInformation},
+        AuthenticatedSession, CacheType, ConnectionInfo, ConnectionStatus, MfaChallenge, MfaType, PromptInfo,
+        SessionState, TunnelSession,
+        params::{NotificationLevel, TunnelParams},
+        proto::{
+            AuthResponse, CertificateResponse, ClientSettingsResponse, ConnectivityInfo, GatewayInformation,
+            LoginOption, LoginOptionsData, ProtocolVersion,
+        },
         wrappers::SessionId,
     },
-    prompt::SecurePrompt,
+    prompt::{CombinedInput, NotificationCategory, SaveOffer, SecurePrompt},
     server::CommandServer,
     tunnel::{GatewayConnector, TunnelCommand, TunnelConnector, TunnelConnectorFactory, TunnelEvent, VpnTunnel},
 };
@@ -36,7 +39,11 @@ impl TunnelConnectorFactory for MockTunnelConnectorFactory {
         }))
     }
 
-    fn new_gateway_connector(&self, _params: Arc<TunnelParams>) -> Arc<dyn GatewayConnector + Send + Sync> {
+    fn new_gateway_connector_with_cache(
+        &self,
+        _params: Arc<TunnelParams>,
+        _cache_type: CacheType,
+    ) -> Arc<dyn GatewayConnector + Send + Sync> {
         Arc::new(MockGatewayConnector)
     }
 }
@@ -58,7 +65,34 @@ impl GatewayConnector for MockGatewayConnector {
     }
 
     async fn get_gateway_information(&self) -> anyhow::Result<GatewayInformation> {
-        anyhow::bail!("not implemented")
+        Ok(GatewayInformation {
+            protocol_version: ProtocolVersion { protocol_version: 100 },
+            connectivity_info: ConnectivityInfo {
+                default_authentication_method: None,
+                client_enabled: true,
+                supported_data_tunnel_protocols: vec![],
+                connectivity_type: "".to_string(),
+                server_ip: Ipv4Addr::LOCALHOST,
+                ipsec_transport: "".to_string(),
+                tcpt_port: 0,
+                natt_port: 0,
+                connect_with_certificate_url: "".to_string(),
+                internal_ca_fingerprint: Default::default(),
+            },
+            login_options_data: Some(LoginOptionsData {
+                login_options_list: BTreeMap::from([(
+                    "1".to_string(),
+                    LoginOption {
+                        id: "vpn_Test".to_string(),
+                        secondary_realm_hash: "".to_string(),
+                        display_name: "test".to_string(),
+                        show_realm: 1,
+                        factors: Default::default(),
+                    },
+                )]),
+                login_options_md5: "".to_string(),
+            }),
+        })
     }
 
     async fn enroll_certificate(
@@ -89,8 +123,9 @@ impl TunnelConnector for MockTunnelConnector {
         Ok(Arc::new(TunnelSession {
             session_id: "1234".into(),
             state: SessionState::PendingChallenge(MfaChallenge {
-                mfa_type: MfaType::UserNameInput,
-                prompt: "username".to_string(),
+                mfa_type: MfaType::PasswordInput,
+                prompt: "password".to_string(),
+                user_name_required: true,
             }),
             username: None,
         }))
@@ -107,18 +142,11 @@ impl TunnelConnector for MockTunnelConnector {
     async fn challenge_code(
         &mut self,
         session: Arc<TunnelSession>,
+        user_name: &str,
         user_input: &str,
     ) -> anyhow::Result<Arc<TunnelSession>> {
-        match user_input {
-            USERNAME => Ok(Arc::new(TunnelSession {
-                state: SessionState::PendingChallenge(MfaChallenge {
-                    mfa_type: MfaType::PasswordInput,
-                    prompt: "password".to_string(),
-                }),
-                username: None,
-                ..(*session).clone()
-            })),
-            PASSWORD => Ok(Arc::new(TunnelSession {
+        match (user_name, user_input) {
+            (USERNAME, PASSWORD) => Ok(Arc::new(TunnelSession {
                 state: SessionState::Authenticated(AuthenticatedSession::SslSessionKey("key".to_string())),
                 username: None,
                 ..(*session).clone()
@@ -148,6 +176,10 @@ impl TunnelConnector for MockTunnelConnector {
     }
 
     async fn handle_tunnel_event(&mut self, _event: TunnelEvent) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    async fn rekey(&mut self) -> anyhow::Result<()> {
         Ok(())
     }
 }
@@ -193,7 +225,26 @@ impl SecurePrompt for MockPrompt {
         Ok(USERNAME.to_string())
     }
 
-    async fn show_notification(&self, _summary: &str, _message: &str) -> anyhow::Result<()> {
+    async fn get_combined_input(
+        &self,
+        _prompt: PromptInfo,
+        user_name_prompt: Option<PromptInfo>,
+        _save: Option<SaveOffer>,
+    ) -> anyhow::Result<CombinedInput> {
+        Ok(CombinedInput {
+            user_name: user_name_prompt.map(|_| USERNAME.to_string()),
+            secret: PASSWORD.into(),
+            save: Some(false),
+        })
+    }
+
+    async fn show_notification(
+        &self,
+        _summary: &str,
+        _message: &str,
+        _category: NotificationCategory,
+        _notification_level: NotificationLevel,
+    ) -> anyhow::Result<()> {
         Ok(())
     }
 }
@@ -289,6 +340,26 @@ async fn connect_with_mfa() {
 
     let status = controller.command(ServiceCommand::Disconnect, params).await.unwrap();
     assert_eq!(status, ConnectionStatus::Disconnected);
+
+    fixture.server_handle.abort();
+}
+
+#[tokio::test]
+async fn fail_wrong_login_type() {
+    let fixture = ServerFixture::new().await;
+
+    let params = Arc::new(TunnelParams {
+        server_name: "127.0.0.1".to_owned(),
+        login_type: "vpn_Other".to_string(),
+        ..Default::default()
+    });
+
+    let mut controller =
+        ServiceController::new_with_server_name(&fixture.socket_name, MockPrompt, MockBrowser, Vec::new());
+
+    let status = controller.command(ServiceCommand::Connect, params.clone()).await;
+
+    assert!(status.is_err());
 
     fixture.server_handle.abort();
 }

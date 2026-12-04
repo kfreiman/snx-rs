@@ -17,7 +17,7 @@ workspace = true
 snxcore = { path = "../../crates/snxcore" }
 i18n = { path = "../../crates/i18n" }
 secrecy = "0.10"
-resvg = "0.48"
+resvg = "0.50"
 tracing = "0.1"
 tracing-subscriber = "0.3"
 anyhow = "1"
@@ -32,20 +32,22 @@ bytes = "1"
 async-channel = "2"
 itertools = "0.15"
 uuid = { version = "1", features = ["v4"] }
-rfd = "0.17"
-i-slint-backend-winit = { version = "1", default-features = false }
+rfd = "0.18"
+i-slint-backend-winit = { version = "1", default-features = false, features = ["renderer-femtovg", "renderer-software"] }
 hostname = "0.4"
+chrono = "0.4"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+i-slint-backend-winit = { version = "1", default-features = false, features = ["wayland", "x11"] }
 ksni = "0.3"
 gtk4 = { version = "0.11", features = ["v4_10"], optional = true }
-nix = "0.31"
+nix = "0.32"
 webkit6 = { version = "0.6", optional = true }
-zbus = { version = "5", default-features = false, features = ["tokio"] }
+zbus = { version = "6", default-features = false, features = ["tokio"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-nix = "0.31"
-tray-icon = "0.24"
+nix = "0.32"
+tray-icon = "0.27"
 objc2-foundation = { version = "0.3", features = [
     "NSString",
     "NSBundle",
@@ -81,8 +83,8 @@ objc2-web-kit = { version = "0.3", optional = true, features = [
 ] }
 
 [target.'cfg(windows)'.dependencies]
-tray-icon = "0.24"
-windows = { version = "0.62", features = [
+tray-icon = "0.27"
+windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_Graphics_OpenGL",
@@ -94,13 +96,14 @@ windows = { version = "0.62", features = [
 ] }
 tauri-winrt-notification = "0.8"
 webview2-com = { version = "0.39", optional = true }
+webview2-windows = { package = "windows", version = "0.62", features = ["Win32_Foundation"], optional = true }
 winreg = "0.56"
-tempfile = "3"
+tempfile = { version = "3", optional = true }
 
 [dependencies.slint]
 version = "1"
 default-features = false
-features = ["std", "backend-default", "renderer-femtovg", "renderer-software", "compat-1-2", "unstable-winit-030"]
+features = ["std", "renderer-femtovg", "renderer-software", "compat-1-2"]
 
 [build-dependencies]
 slint-build = "1"
@@ -112,5 +115,7 @@ mobile-access = [
     "dep:webkit6",
     "dep:gtk4",
     "dep:webview2-com",
+    "dep:webview2-windows",
+    "dep:tempfile",
     "dep:objc2-web-kit",
 ]

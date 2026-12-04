@@ -1,4 +1,11 @@
-use std::{cell::RefCell, net::Ipv4Addr, path::Path, rc::Rc, sync::Arc, time::Duration};
+use std::{
+    cell::RefCell,
+    net::Ipv4Addr,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+    time::Duration,
+};
 
 use i18n::fluent_templates::LanguageIdentifier;
 use itertools::Itertools;
@@ -6,7 +13,10 @@ use secrecy::ExposeSecret;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Window};
 use snxcore::{
     model::{
-        params::{CertType, DEFAULT_PROFILE_UUID, TunnelParams, TunnelType},
+        CacheType,
+        params::{
+            CertType, DEFAULT_PROFILE_UUID, DnsResolver, IkeVersion, NotificationLevel, TunnelParams, TunnelType,
+        },
         proto::{GatewayInformation, LoginOption},
     },
     platform::{Keychain, Platform, PlatformAccess},
@@ -22,6 +32,12 @@ use crate::{
     tr,
     ui::{SettingsWindow, WindowController, WindowScope, close_window},
 };
+
+const GATEWAY_INFORMATION_CACHE_FILE: &str = "gateway_information_cache.db";
+
+fn gateway_information_cache_path() -> PathBuf {
+    TunnelParams::default_config_dir().join(GATEWAY_INFORMATION_CACHE_FILE)
+}
 
 thread_local! {
     static PENDING_CONFIRM: RefCell<Option<async_channel::Sender<bool>>> = const { RefCell::new(None) };
@@ -69,15 +85,7 @@ impl SettingsWindowController {
             .window
             .set_tunnel_types(ModelRc::new(VecModel::from(tunnel_types)));
 
-        let mut cert_types: Vec<SharedString> = vec![
-            tr!("cert-type-none").into(),
-            tr!("cert-type-pfx").into(),
-            tr!("cert-type-pem").into(),
-            tr!("cert-type-hw").into(),
-        ];
-
         if cfg!(windows) {
-            cert_types.push(tr!("cert-type-system").into());
             self.scope.window.set_cert_id_placeholder(
                 hostname::get()
                     .unwrap_or_default()
@@ -89,7 +97,7 @@ impl SettingsWindowController {
 
         self.scope
             .window
-            .set_cert_types(ModelRc::new(VecModel::from(cert_types)));
+            .set_cert_types(ModelRc::new(VecModel::from(cert_type_names(TunnelType::IPsec))));
 
         let transport_types: Vec<SharedString> = if cfg!(target_os = "linux") {
             vec![
@@ -109,6 +117,29 @@ impl SettingsWindowController {
         self.scope
             .window
             .set_transport_types(ModelRc::new(VecModel::from(transport_types)));
+
+        let ike_versions: Vec<SharedString> = vec![
+            IkeVersion::AutoDetect.as_i18n().into(),
+            IkeVersion::V1.as_i18n().into(),
+            IkeVersion::V2.as_i18n().into(),
+        ];
+
+        self.scope
+            .window
+            .set_ike_versions(ModelRc::new(VecModel::from(ike_versions)));
+
+        let dns_resolvers: Vec<SharedString> = [
+            DnsResolver::AutoDetect,
+            DnsResolver::SystemdResolved,
+            DnsResolver::ResolvConf,
+        ]
+        .iter()
+        .map(|resolver| resolver.as_i18n().into())
+        .collect();
+
+        self.scope
+            .window
+            .set_dns_resolvers(ModelRc::new(VecModel::from(dns_resolvers)));
 
         let tls_version_max_options: Vec<SharedString> =
             vec!["TLS 1.2".into(), "TLS 1.3".into(), tr!("label-system-default").into()];
@@ -130,6 +161,20 @@ impl SettingsWindowController {
             .window
             .set_color_themes(ModelRc::new(VecModel::from(theme_names)));
 
+        let notification_levels: Vec<SharedString> = [
+            NotificationLevel::Off,
+            NotificationLevel::Minimal,
+            NotificationLevel::Standard,
+            NotificationLevel::Verbose,
+        ]
+        .iter()
+        .map(|level| level.as_i18n().into())
+        .collect();
+
+        self.scope
+            .window
+            .set_notification_levels(ModelRc::new(VecModel::from(notification_levels)));
+
         let mut locale_labels: Vec<SharedString> = vec![tr!("label-system-default").into()];
         let locales = i18n::get_locales();
         for locale in &locales {
@@ -149,6 +194,7 @@ impl SettingsWindowController {
 
         self.state.borrow_mut().locales = locales;
         self.scope.window.set_show_no_split_dns(!cfg!(windows));
+        self.scope.window.set_show_dns_resolver(cfg!(target_os = "linux"));
     }
 
     fn populate_profiles(&self) {
@@ -193,6 +239,15 @@ impl SettingsWindowController {
 
         {
             let weak = self.scope.weak();
+            self.scope.window.on_tunnel_type_changed(move || {
+                if let Some(w) = weak.upgrade() {
+                    refresh_auth_visibility(&w.window);
+                }
+            });
+        }
+
+        {
+            let weak = self.scope.weak();
             self.scope.window.on_machine_cert_changed(move || {
                 if let Some(w) = weak.upgrade() {
                     refresh_auth_visibility(&w.window);
@@ -203,11 +258,15 @@ impl SettingsWindowController {
         {
             let weak = self.scope.weak();
             let state = self.state.clone();
+            let cache_path = gateway_information_cache_path();
+
             self.scope.window.on_fetch_info_clicked(move || {
+                let cache_path = cache_path.clone();
+
                 let Some(w) = weak.upgrade() else { return };
                 if let Some(params) = current_profile_params(&w.window, &state) {
                     w.window.set_fetch_enabled(false);
-                    fetch_server_info(&w.window, &state, &params);
+                    fetch_server_info(&w.window, &state, &params, CacheType::Writethrough(cache_path));
                 }
             });
         }
@@ -356,7 +415,11 @@ impl SettingsWindowController {
             self.scope.window.on_ok_clicked(move || {
                 let Some(w) = weak.upgrade() else { return };
                 match save_settings(&w.window, &state) {
-                    Ok(()) => close_window(Self::NAME),
+                    Ok(()) => {
+                        // Close it from the event loop to give the `update` function a chance to run.
+                        // Fixes a problem with tray icon menu translations being not updated.
+                        let _ = slint::invoke_from_event_loop(|| close_window(Self::NAME));
+                    }
                     Err(e) => w.window.set_error_text(e.to_string().into()),
                 }
             });
@@ -471,7 +534,7 @@ fn load_profile_into_window(window: &SettingsWindow, state: &Rc<RefCell<Settings
         .borrow()
         .gateway_information
         .as_ref()
-        .map(|info| info.is_multi_factor_login_type(&params.login_type))
+        .map(|info| info.is_multi_factor_login_type(&params.login_type, params.user_defined_factor.as_deref()))
         .unwrap_or(true);
 
     window.set_machine_cert(params.cert_type != CertType::None && is_mfa);
@@ -479,6 +542,7 @@ fn load_profile_into_window(window: &SettingsWindow, state: &Rc<RefCell<Settings
     window.set_password_factor(params.password_factor.to_string().into());
     window.set_no_dns(params.no_dns);
     window.set_no_split_dns(params.no_split_dns);
+    window.set_dns_resolver_index(params.dns_resolver.as_u32() as i32);
     window.set_search_domains(params.search_domains.join(",").into());
     window.set_ignored_domains(params.ignore_search_domains.join(",").into());
     window.set_dns_servers(params.dns_servers.iter().map(|ip| ip.to_string()).join(",").into());
@@ -516,6 +580,7 @@ fn load_profile_into_window(window: &SettingsWindow, state: &Rc<RefCell<Settings
     );
     window.set_cert_id(params.cert_id.clone().unwrap_or_default().into());
     window.set_ca_cert(params.ca_cert.iter().map(|p| p.display().to_string()).join(",").into());
+    window.set_ike_version_index(params.ike_version.as_u32() as i32);
     window.set_ike_lifetime(params.ike_lifetime.as_secs().to_string().into());
     window.set_ike_persist(params.ike_persist);
     window.set_no_keepalive(params.no_keepalive);
@@ -532,12 +597,15 @@ fn load_profile_into_window(window: &SettingsWindow, state: &Rc<RefCell<Settings
     window.set_transport_type_index(params.transport_type.as_u32() as i32);
     window.set_tls_version_max_index(params.tls_version_max.as_u32() as i32);
     window.set_allow_forwarding(params.allow_forwarding);
+    window.set_use_internal_gateway_ip(params.use_internal_gateway_ip);
 
     // Global (default-profile) settings
     let defaults = ConnectionProfilesStore::instance().get_default();
     window.set_icon_theme_index(defaults.icon_theme.as_u32() as i32);
     window.set_color_theme_index(defaults.color_theme.as_u32() as i32);
+    window.set_notification_level_index(defaults.notification_level.as_u32() as i32);
     window.set_auto_connect(defaults.auto_connect);
+    window.set_auto_disconnect(defaults.auto_disconnect);
     let locale_index = defaults
         .locale
         .as_ref()
@@ -553,7 +621,12 @@ fn load_profile_into_window(window: &SettingsWindow, state: &Rc<RefCell<Settings
         .unwrap_or(0);
     window.set_locale_index(locale_index);
 
-    fetch_server_info(window, state, &params);
+    fetch_server_info(
+        window,
+        state,
+        &params,
+        CacheType::Persistent(gateway_information_cache_path()),
+    );
 }
 
 fn refresh_default_profile_index(window: &SettingsWindow, state: &Rc<RefCell<SettingsState>>) {
@@ -596,20 +669,52 @@ fn refresh_auth_visibility(window: &SettingsWindow) {
     if is_mobile {
         window.set_tunnel_type_index(TunnelType::SSL.as_u32() as i32);
     }
+    let tunnel_type: TunnelType = (window.get_tunnel_type_index() as u32).into();
+    let is_ipsec = tunnel_type == TunnelType::IPsec;
+    window.set_machine_cert_visible(is_ipsec);
     window.set_machine_cert_enabled(!is_cert && !is_mobile);
-    if (is_cert || is_mobile) && machine_cert {
+    if (is_cert || is_mobile || !is_ipsec) && machine_cert {
         window.set_machine_cert(false);
+    }
+
+    let cert_types = cert_type_names(tunnel_type);
+    if window.get_cert_types().row_count() != cert_types.len() {
+        if window.get_cert_type_index() as usize >= cert_types.len() {
+            window.set_cert_type_index(CertType::None.as_u32() as i32);
+        }
+        window.set_cert_types(ModelRc::new(VecModel::from(cert_types)));
     }
     if !is_cert && !machine_cert {
         window.set_cert_type_index(CertType::None.as_u32() as i32);
     }
 }
 
+// The combo box index is the CertType discriminant, so only trailing entries may be dropped.
+fn cert_type_names(tunnel_type: TunnelType) -> Vec<SharedString> {
+    let mut names: Vec<SharedString> = vec![
+        tr!("cert-type-none").into(),
+        tr!("cert-type-pfx").into(),
+        tr!("cert-type-pem").into(),
+    ];
+    if tunnel_type == TunnelType::IPsec {
+        names.push(tr!("cert-type-hw").into());
+        if cfg!(any(windows, target_os = "macos")) {
+            names.push(tr!("cert-type-system").into());
+        }
+    }
+    names
+}
+
 thread_local! {
     static SETTINGS_STATE: RefCell<Option<Rc<RefCell<SettingsState>>>> = const { RefCell::new(None) };
 }
 
-fn fetch_server_info(window: &SettingsWindow, state: &Rc<RefCell<SettingsState>>, params: &TunnelParams) {
+fn fetch_server_info(
+    window: &SettingsWindow,
+    state: &Rc<RefCell<SettingsState>>,
+    params: &TunnelParams,
+    cache_type: CacheType,
+) {
     if window.get_server_name().is_empty() {
         window.set_auth_types(ModelRc::new(VecModel::from(Vec::<SharedString>::new())));
         state.borrow_mut().auth_ids.clear();
@@ -629,7 +734,8 @@ fn fetch_server_info(window: &SettingsWindow, state: &Rc<RefCell<SettingsState>>
 
     let (tx, rx) = async_channel::bounded(1);
     tokio::spawn(async move {
-        let connector = CheckPointConnectorFactory::default().new_gateway_connector(Arc::new(new_params));
+        let connector =
+            CheckPointConnectorFactory::default().new_gateway_connector_with_cache(Arc::new(new_params), cache_type);
         let info = connector.get_gateway_information().await;
         let _ = tx.send(info).await;
     });
@@ -902,6 +1008,9 @@ fn save_settings(window: &SettingsWindow, state: &Rc<RefCell<SettingsState>>) ->
     params.password_factor = window.get_password_factor().parse()?;
     params.no_dns = window.get_no_dns();
     params.no_split_dns = window.get_no_split_dns();
+    if cfg!(target_os = "linux") {
+        params.dns_resolver = (window.get_dns_resolver_index() as u32).into();
+    }
     params.set_routing_domains = window.get_set_routing_domains();
     params.search_domains = split_non_empty(&window.get_search_domains());
     params.ignore_search_domains = split_non_empty(&window.get_ignored_domains());
@@ -949,6 +1058,7 @@ fn save_settings(window: &SettingsWindow, state: &Rc<RefCell<SettingsState>>) ->
         .filter(|s| !s.is_empty())
         .map(|s| s.into())
         .collect();
+    params.ike_version = (window.get_ike_version_index() as u32).into();
     params.ike_lifetime = Duration::from_secs(window.get_ike_lifetime().parse()?);
     params.ike_persist = window.get_ike_persist();
     params.no_keepalive = window.get_no_keepalive();
@@ -957,6 +1067,7 @@ fn save_settings(window: &SettingsWindow, state: &Rc<RefCell<SettingsState>>) ->
     params.tls_version_max = (window.get_tls_version_max_index() as u32).into();
     params.disable_ipv6 = window.get_disable_ipv6();
     params.allow_forwarding = window.get_allow_forwarding();
+    params.use_internal_gateway_ip = window.get_use_internal_gateway_ip();
 
     let ip_lease_time = window.get_ip_lease_time();
     params.ip_lease_time = if ip_lease_time.trim().is_empty() {
@@ -966,8 +1077,10 @@ fn save_settings(window: &SettingsWindow, state: &Rc<RefCell<SettingsState>>) ->
     };
 
     params.mtu = window.get_mtu().parse()?;
+
     params.icon_theme = (window.get_icon_theme_index() as u32).into();
     params.color_theme = (window.get_color_theme_index() as u32).into();
+    params.notification_level = (window.get_notification_level_index() as u32).into();
 
     let selected_locale = window.get_locale_index();
     let new_locale: Option<String> = if selected_locale <= 0 {
@@ -981,13 +1094,16 @@ fn save_settings(window: &SettingsWindow, state: &Rc<RefCell<SettingsState>>) ->
     };
     params.locale = new_locale.clone();
     params.auto_connect = window.get_auto_connect();
+    params.auto_disconnect = window.get_auto_disconnect();
 
     if params.profile_id != DEFAULT_PROFILE_UUID {
         let mut default_params = (*ConnectionProfilesStore::instance().get_default()).clone();
         default_params.icon_theme = params.icon_theme;
         default_params.color_theme = params.color_theme;
+        default_params.notification_level = params.notification_level;
         default_params.locale = params.locale.clone();
         default_params.auto_connect = params.auto_connect;
+        default_params.auto_disconnect = params.auto_disconnect;
         ConnectionProfilesStore::instance().save(Arc::new(default_params));
     }
 

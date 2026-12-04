@@ -15,7 +15,7 @@ use rtnetlink::{
     },
 };
 use sysctl::{Ctl, Sysctl};
-use tracing::debug;
+use tracing::{debug, warn};
 use zbus::Connection;
 
 use crate::platform::{DeviceConfig, NetworkInterface, StatsPoller, linux::stats::LinuxStatsPoller};
@@ -89,7 +89,7 @@ pub trait NetworkManager {
     #[zbus(property)]
     fn state(&self) -> zbus::Result<u32>;
 
-    fn get_device_by_ip_iface(&self, iface: &str) -> zbus::Result<zbus::zvariant::OwnedObjectPath>;
+    fn get_device_by_ip_iface(&self, iface: &str) -> zbus::Result<zbus::OwnedObjectPath>;
 }
 
 #[zbus::proxy(
@@ -193,12 +193,14 @@ impl NetworkInterface for LinuxNetworkInterface {
             && let Ok(nm_proxy) = NetworkManagerProxy::new(&connection).await
             && let Ok(device_path) = nm_proxy.get_device_by_ip_iface(&device_config.name).await
             && let Ok(device_proxy) = NetworkManagerDeviceProxy::builder(&connection)
-                .path(device_path)?
+                .path(device_path)
                 .build()
                 .await
         {
             debug!("NM: setting device {} to unmanaged", device_config.name);
-            device_proxy.set_managed(false).await?;
+            if let Err(e) = device_proxy.set_managed(false).await {
+                warn!("NM: cannot set device {} to unmanaged: {}", device_config.name, e);
+            }
         }
 
         let handle = super::new_netlink_connection()?;

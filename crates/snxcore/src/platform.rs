@@ -2,7 +2,7 @@ use std::{
     fmt,
     marker::PhantomData,
     net::{Ipv4Addr, SocketAddr},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
 };
@@ -23,13 +23,15 @@ use windows::WindowsPlatformAccess as PlatformAccessImpl;
 
 use crate::model::{
     IPsecSession, LiveStats,
-    params::{TunnelParams, TunnelType},
+    params::{DnsResolver, TunnelParams, TunnelType},
 };
 
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(unix)]
+mod unix;
 #[cfg(target_os = "windows")]
 mod windows;
 
@@ -116,6 +118,7 @@ pub struct DeviceConfig {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ResolverConfig {
+    pub resolver: DnsResolver,
     pub split_dns: bool,
     pub search_domains: Vec<SearchDomain>,
     pub dns_servers: Vec<Ipv4Addr>,
@@ -193,6 +196,7 @@ impl ResolverConfigBuilder {
         self.dns_servers.retain(|s| !self.params.ignore_dns_servers.contains(s));
 
         ResolverConfig {
+            resolver: self.params.dns_resolver,
             split_dns: self.features.split_dns && !self.params.no_split_dns,
             search_domains: self.search_domains,
             dns_servers: self.dns_servers,
@@ -282,7 +286,7 @@ pub trait PlatformAccess {
     ) -> anyhow::Result<Box<dyn ResolverConfigurator + Send + Sync>>;
     fn new_keychain(&self) -> impl Keychain + Send + Sync;
     fn get_machine_uuid(&self) -> anyhow::Result<Uuid>;
-    fn is_root(&self) -> bool;
+    fn check_privileges(&self) -> anyhow::Result<()>;
     fn init(&self);
     fn new_ipsec_configurator(
         &self,
@@ -297,10 +301,20 @@ pub trait PlatformAccess {
         &self,
         device: S,
         tunnel_type: TunnelType,
-    ) -> impl Future<Output = anyhow::Result<Box<dyn RoutingConfigurator + Send + Sync>>> + Send;
+    ) -> impl Future<Output = anyhow::Result<impl RoutingConfigurator + Send + Sync + 'static>> + Send;
     fn new_network_interface(&self) -> impl NetworkInterface + Send + Sync + 'static;
     fn new_single_instance<S: AsRef<str>>(&self, name: S) -> anyhow::Result<impl SingleInstance + 'static>;
     fn data_dir(&self) -> PathBuf;
+
+    // The path to load a PKCS#11 driver from, or None when someone other than an administrator could
+    // replace the library that the privileged service would load.
+    fn trusted_library_path(&self, path: &Path) -> Option<PathBuf>;
+
+    // Writes a file that may hold secrets, such as a profile with a saved password, readable only by
+    // its owner. On Windows the per-user configuration directory already restricts access.
+    fn write_private_file(&self, path: &Path, data: &[u8]) -> std::io::Result<()> {
+        std::fs::write(path, data)
+    }
 
     // Local-socket name of the command server, resolved the same way on both sides. The default is an
     // OS-namespaced name; macOS pins it to a filesystem path instead.
@@ -315,9 +329,10 @@ pub trait PlatformAccess {
         Ok(())
     }
 
-    // Authorize a freshly accepted command-socket peer; allows every peer where the socket itself is
-    // already access-controlled.
-    fn authorize_socket_peer(&self, _stream: &interprocess::local_socket::tokio::Stream) -> bool {
-        true
-    }
+    // Authorize a freshly accepted command-socket peer. There is no default: allowing everyone is only
+    // correct where the socket itself is access-controlled, and each platform must say so.
+    fn authorize_socket_peer(
+        &self,
+        stream: &interprocess::local_socket::tokio::Stream,
+    ) -> impl Future<Output = bool> + Send;
 }

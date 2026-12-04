@@ -9,7 +9,7 @@ button-close = Sluiten
 label-server-address = VPN-serveradres
 label-auth-method = Authenticatiemethode
 label-tunnel-type = Tunneltype
-label-cert-auth-type = Certificaattype
+label-cert-source = Certificaatbron
 label-icon-theme = Pictogramthema
 label-color-theme = Kleurthema
 label-username = Gebruikersnaam
@@ -17,6 +17,7 @@ label-username-required = Gebruikersnaam is vereist voor authenticatie
 label-password = Wachtwoord
 label-no-dns = DNS-resolverconfiguratie niet wijzigen
 label-no-split-dns = Schakel split-DNS uit voor systemd-resolved
+label-dns-resolver = DNS-resolver
 label-dns-servers = Extra DNS-servers
 label-ignored-dns-servers = Genegeerde DNS-servers
 label-search-domains = Extra zoekdomeinen
@@ -28,6 +29,7 @@ label-password-factor = Index van wachtwoordfactor, 1..N
 label-keychain = Gebruikerswachtwoord opslaan in de sleutelhanger
 label-ike-lifetime = IPsec IKE SA-levensduur, seconden
 label-ike-persist = IPsec IKE-sessie opslaan
+label-ike-version = IKE-protocolversie
 label-no-keepalive = IPsec keepalive-pakketten uitschakelen
 label-port-knock = NAT-T port knocking inschakelen
 label-no-routing = Alle verkregen routes negeren
@@ -44,6 +46,7 @@ label-language = Taal
 label-system-default = Systeemstandaard
 label-username-password = Gebruikersnaam en wachtwoord
 label-auto-connect = Automatisch verbinden bij opstarten
+label-auto-disconnect = Automatisch verbinding verbreken bij afsluiten
 label-ip-lease-time = Aangepaste IP-leasetijd, seconden
 label-disable-ipv6 = Standaardroute schakelt IPv6 uit
 label-mtu = MTU
@@ -59,8 +62,10 @@ label-select-file = Selecteer een bestand
 label-ca-cert-files = X.509-certificaten
 label-allow-forwarding = Pakketdoorsturen toestaan
 label-tls-version-max = Maximale TLS-versie
+label-use-internal-gateway-ip = Intern IP-adres van de gateway gebruiken
 label-pin-required = PIN is vereist voor HSM-apparaatverificatie
 label-pin = PIN
+label-notification-level = Meldingsniveau
 
 # Tabs and expanders
 tab-general = Algemeen
@@ -68,6 +73,7 @@ tab-advanced = Geavanceerd
 expand-dns = DNS
 expand-routing = Routering
 expand-certificates = Certificaten
+expand-ipsec = IPsec
 expand-misc = Overige instellingen
 expand-ui = Gebruikersinterface
 
@@ -95,6 +101,7 @@ error-invalid-response = Ongeldige reactie!
 error-cannot-acquire-access-cookie = Toegangscookie kan niet worden verkregen!
 error-request-failed-error-code = Verzoek mislukt, foutcode: {$error_code}
 error-no-root-privileges = Dit programma moet als root-gebruiker worden uitgevoerd!
+error-no-net-admin-capability = Dit programma vereist rootrechten of de CAP_NET_ADMIN-capability!
 error-missing-required-parameters = Verplichte parameters ontbreken: servernaam en/of toegangstype!
 error-missing-server-name = Verplichte parameter ontbreekt: servernaam!
 error-no-connector-for-challenge-code = Geen connector voor het verzenden van de uitdagingscode!
@@ -129,6 +136,8 @@ error-not-implemented = Niet geïmplementeerd
 error-unknown-packet-type = Onbekend pakkettype
 error-no-sender = Geen afzender
 error-empty-ccc-session = Lege CCC-sessie
+error-no-om-session = Geen sessie in het antwoord, de VPN-server heeft mogelijk geen OM-licenties meer
+error-no-office-mode-kernel-transport = De gateway heeft geen Office Mode-adres toegewezen, daarvoor is het transport tcpt of udp vereist
 error-identity-timeout = Timeout tijdens wachten op identiteitsreactie, is het toegangstype correct?
 error-cannot-send-request = Kan verzoek niet naar service sturen
 error-cannot-read-reply = Kan antwoord van service niet lezen
@@ -140,11 +149,18 @@ error-endless-challenges = Oneindige lus van gebruikersnaamuitdagingen
 error-no-pkcs12 = Geen PKCS12-pad en wachtwoord opgegeven
 error-no-pkcs8 = Geen PKCS8 PEM-pad opgegeven
 error-no-pkcs11 = Geen PKCS11 PIN opgegeven
+error-untrusted-pkcs11-driver = Het PKCS11-stuurprogramma {$path} wordt niet vertrouwd: gebruik een bibliotheeknaam of een absoluut pad dat alleen beheerders kunnen wijzigen
+error-cannot-read-cert = Kan het clientcertificaat niet lezen: {$path}
 error-no-ipsec-session = Geen IPsec-sessie
 error-invalid-transport-type = Ongeldig transporttype
+error-invalid-ike-version = Ongeldige IKE-versie
+error-invalid-dns-resolver = Ongeldige DNS-resolver
+error-netns-shared-resolv-conf = systemd-resolved draait in een andere netwerknaamruimte die /etc/resolv.conf met deze deelt. Maak /etc/netns/<name>/resolv.conf aan voor de naamruimte of stel de optie dns-resolver in.
 error-invalid-tls-version-max = Ongeldige maximale TLS-versie
 error-certificate-verify-failed = TLS-certificaatvalidatie mislukt. Het certificaat van de server is ongeldig, verlopen of niet vertrouwd.
 error-invalid-gateway-info = Ongeldig gateway-informatieantwoord
+error-invalid-notification-level = Ongeldig meldingsniveau
+error-unsupported-login-type = Niet-ondersteund inlogtype
 
 # Placeholder texts
 placeholder-domains = Door komma's gescheiden domeinen
@@ -168,6 +184,22 @@ transport-type-autodetect = Automatisch detecteren
 transport-type-kernel = UDP XFRM
 transport-type-tcpt = TCPT TUN
 transport-type-udp = UDP TUN
+
+# IKE versions
+ike-version-autodetect = Automatisch detecteren
+ike-version-1 = IKEv1
+ike-version-2 = IKEv2
+
+# DNS resolvers
+dns-resolver-autodetect = Automatisch detecteren
+dns-resolver-systemd-resolved = systemd-resolved
+dns-resolver-resolv-conf = /etc/resolv.conf
+
+# Notification levels
+notification-level-off = Uit
+notification-level-minimal = Minimaal
+notification-level-standard = Standaard
+notification-level-verbose = Uitgebreid
 
 # Icon themes
 theme-autodetect = Automatisch detecteren
@@ -196,6 +228,18 @@ info-rate-received = Ontvangstsnelheid
 info-rate-sent = Verzendsnelheid
 info-packets-received = Ontvangen pakketten
 info-packets-sent = Verzonden pakketten
+info-ike-initiator-spi = SPI van IKE SA-initiator
+info-ike-responder-spi = SPI van IKE SA-responder
+info-ike-lifetime = Levensduur van IKE SA
+info-ike-timestamp = Tijdstempel van IKE SA
+info-ike-expiration = Verloop van IKE SA
+info-esp-spi-in = Inkomende ESP-SPI
+info-esp-spi-out = Uitgaande ESP-SPI
+info-esp-encryption-in = Inkomende ESP-versleuteling
+info-esp-authentication-in = Inkomende ESP-authenticatie
+info-esp-encryption-out = Uitgaande ESP-versleuteling
+info-esp-authentication-out = Uitgaande ESP-authenticatie
+info-ipsec-sa = IPsec SA
 
 # Application
 app-title = SNX-RS VPN-client
@@ -210,6 +254,8 @@ about-license = Licentie
 # Authentication
 auth-dialog-title = VPN-authenticatiefactor
 auth-dialog-message = Voer uw authenticatiefactor in:
+auth-save-credentials = Inloggegevens opslaan
+auth-save-plain-text-warning = Het wachtwoord wordt als platte tekst opgeslagen
 
 # Status dialog
 status-dialog-title = Verbindingsinformatie
@@ -235,9 +281,15 @@ cli-another-instance-running = Er draait al een andere instantie van snx-rs
 cli-app-terminated = Applicatie beëindigd door signaal
 cli-mobile-access-auth = Voor mobiele toegangsauthenticatie: log in op { $url }, zoek vervolgens een gebruikerswachtwoord in hexvorm in de HTML-broncode van de pagina en voer het hier in.
 cli-certificate-enrolled = Certificaat is succesvol geregistreerd.
+cli-no-ike-state = Geen IKE SA-status!
+cli-rekey-state-pending = De IKE SA-status is nog niet gewijzigd, de vorige status wordt weergegeven
 
 # Connection Messages
 connection-connected-to = Verbonden met {$server}
+connection-connecting-to = Verbinden met {$server}
+connection-disconnected-from = Verbinding met {$server} verbroken
+connection-disconnecting-ike-expiry = Verbinding wordt binnenkort verbroken wegens verlopen van IKE SA
+connection-rekeyed = Sleutels van de IPsec-tunnel zijn vernieuwd
 
 # Languages
 language-cs-CZ = Tsjechisch

@@ -12,6 +12,8 @@ export global Tr {
 
     // auth prompt
     in property <string> auth-dialog-title: "VPN Authentication Factor";
+    in property <string> auth-save-credentials: "Save credentials";
+    in property <string> auth-save-plain-text-warning: "Password will be saved in plain text";
 
     // generic buttons
     in property <string> button-ok: "OK";
@@ -31,7 +33,7 @@ export global Tr {
     in property <string> label-machine-cert-auth: "Machine certificate authentication";
     in property <string> label-username: "Username";
     in property <string> label-password: "Password";
-    in property <string> label-cert-auth-type: "Certificate auth type";
+    in property <string> label-cert-source: "Certificate source";
     in property <string> label-client-cert: "Client certificate file";
     in property <string> label-driver-file: "PKCS11 driver file";
     in property <string> label-cert-password: "PFX password";
@@ -46,6 +48,7 @@ export global Tr {
     in property <string> expand-dns: "DNS";
     in property <string> label-no-dns: "Do not change DNS resolver configuration";
     in property <string> label-no-split-dns: "Disable split DNS for systemd-resolved";
+    in property <string> label-dns-resolver: "DNS resolver";
     in property <string> label-dns-servers: "Additional DNS servers";
     in property <string> label-ignored-dns-servers: "Ignored DNS servers";
     in property <string> label-search-domains: "Additional search domains";
@@ -65,19 +68,24 @@ export global Tr {
     in property <string> label-ca-cert: "Server CA root certificates";
     in property <string> label-no-cert-check: "Disable all TLS certificate checks";
 
-    // misc expander
-    in property <string> expand-misc: "Misc Settings";
-    in property <string> label-password-factor: "Index of password factor, 1..N";
-    in property <string> label-keychain: "Store user password in the keychain";
+    // ipsec expander
+    in property <string> expand-ipsec: "IPsec";
+    in property <string> label-ike-version: "IKE protocol version";
     in property <string> label-ike-lifetime: "IPsec IKE SA lifetime, seconds";
     in property <string> label-ike-persist: "Store IPsec IKE session";
     in property <string> label-no-keepalive: "Disable IPsec keepalive packets";
     in property <string> label-port-knock: "Enable NAT-T port knocking";
+    in property <string> info-transport-type: "Transport type";
+
+    // misc expander
+    in property <string> expand-misc: "Misc Settings";
+    in property <string> label-password-factor: "Index of password factor, 1..N";
+    in property <string> label-keychain: "Store user password in the keychain";
     in property <string> label-allow-forwarding: "Allow packet forwarding";
     in property <string> label-ip-lease-time: "Custom IP lease time, seconds";
     in property <string> label-mtu: "MTU";
-    in property <string> info-transport-type: "Transport type";
     in property <string> label-tls-version-max: "Maximum TLS version";
+    in property <string> label-use-internal-gateway-ip: "Use internal gateway IP address";
 
     // ui expander
     in property <string> expand-ui: "UI Settings";
@@ -85,6 +93,8 @@ export global Tr {
     in property <string> label-color-theme: "Color theme";
     in property <string> label-language: "Language";
     in property <string> label-auto-connect: "Automatically connect on startup";
+    in property <string> label-auto-disconnect: "Automatically disconnect on exit";
+    in property <string> label-notification-level: "Notification level";
 
     // about dialog
     in property <string> about-version: "Version";

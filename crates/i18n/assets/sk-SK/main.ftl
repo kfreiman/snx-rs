@@ -9,7 +9,7 @@ button-close = Zavrieť
 label-server-address = Adresa VPN servera
 label-auth-method = Metóda overovania
 label-tunnel-type = Typ tunela
-label-cert-auth-type = Typ certifikátu
+label-cert-source = Zdroj certifikátu
 label-icon-theme = Motív ikon
 label-color-theme = Farebný motív
 label-username = Používateľské meno
@@ -17,6 +17,7 @@ label-username-required = Používateľské meno je potrebné na overenie
 label-password = Heslo
 label-no-dns = Nemeniť konfiguráciu DNS resolvera
 label-no-split-dns = Zakázať rozdelené DNS pre systemd-resolved
+label-dns-resolver = Prekladač DNS
 label-dns-servers = Ďalšie DNS servery
 label-ignored-dns-servers = Ignorované DNS servery
 label-search-domains = Ďalšie vyhľadávacie domény
@@ -28,6 +29,7 @@ label-password-factor = Index hesla, 1..N
 label-keychain = Uložiť heslo používateľa do úložiska kľúčov
 label-ike-lifetime = Životnosť IPsec IKE SA, sekundy
 label-ike-persist = Uložiť IPsec IKE reláciu a automaticky sa znova pripojiť
+label-ike-version = Verzia protokolu IKE
 label-no-keepalive = Zakázať pakety keepalive IPsec
 label-port-knock = Povoliť NAT-T port knocking
 label-no-routing = Ignorovať všetky získané trasy
@@ -44,6 +46,7 @@ label-language = Jazyk
 label-system-default = Systémové predvolené
 label-username-password = Používateľské meno a heslo
 label-auto-connect = Automaticky sa pripojiť pri štarte
+label-auto-disconnect = Automaticky sa odpojiť pri ukončení
 label-ip-lease-time = Vlastný čas prenájmu IP, sekundy
 label-disable-ipv6 = Zakázať IPv6, keď je povolená predvolená trasa
 label-mtu = MTU
@@ -59,8 +62,10 @@ label-select-file = Vybrať súbor
 label-ca-cert-files = Certifikáty X.509
 label-allow-forwarding = Povoliť preposielanie paketov pre rozhranie tunela
 label-tls-version-max = Maximálna verzia TLS
+label-use-internal-gateway-ip = Použiť internú IP adresu brány
 label-pin-required = PIN je potrebný na overenie zariadenia HSM
 label-pin = PIN
+label-notification-level = Úroveň oznámení
 
 # Tabs and expanders
 tab-general = Všeobecné
@@ -68,6 +73,7 @@ tab-advanced = Rozšírené
 expand-dns = DNS
 expand-routing = Smerovanie
 expand-certificates = Certifikáty
+expand-ipsec = IPsec
 expand-misc = Ďalšie nastavenia
 expand-ui = Používateľské rozhranie
 
@@ -103,9 +109,12 @@ error-endless-challenges = Nekonečná slučka výziev používateľského mena
 error-no-pkcs12 = Žiadna cesta PKCS12 a heslo nie sú poskytnuté
 error-no-pkcs8 = Žiadna cesta PKCS8 PEM nie je poskytnutá
 error-no-pkcs11 = Žiadny PIN PKCS11 nie je poskytnutý
+error-untrusted-pkcs11-driver = Ovládač PKCS11 {$path} nie je dôveryhodný: použite názov knižnice alebo absolútnu cestu, ktorú môžu meniť iba správcovia
+error-cannot-read-cert = Nie je možné prečítať klientsky certifikát: {$path}
 error-no-ipsec-session = Žiadna IPsec relácia
 error-request-failed-error-code = Požiadavka zlyhala, kód chyby: {$error_code}
 error-no-root-privileges = Tento program musí byť spustený ako root používateľ!
+error-no-net-admin-capability = Tento program vyžaduje oprávnenia používateľa root alebo schopnosť CAP_NET_ADMIN!
 error-missing-required-parameters = Chýbajú povinné parametre: názov servera a/alebo typ prístupu!
 error-missing-server-name = Chýba povinný parameter: názov servera!
 error-no-connector-for-challenge-code = Žiadny konektor pre odoslanie kódu výzvy!
@@ -140,11 +149,18 @@ error-not-implemented = Neimplementované
 error-unknown-packet-type = Neznámy typ paketu
 error-no-sender = Žiadny odosielateľ
 error-empty-ccc-session = Prázdna CCC relácia
+error-no-om-session = V odpovedi nie je relácia, na VPN serveri sa možno minuli licencie OM
+error-no-office-mode-kernel-transport = Brána nepridelila adresu Office Mode, čo vyžaduje transport tcpt alebo udp
 error-identity-timeout = Časový limit pri čakaní na odpoveď identity, je typ prístupu správny?
 error-invalid-transport-type = Neplatný typ prenosu
+error-invalid-ike-version = Neplatná verzia IKE
+error-invalid-dns-resolver = Neplatný prekladač DNS
+error-netns-shared-resolv-conf = systemd-resolved beží v inom sieťovom mennom priestore, ktorý zdieľa /etc/resolv.conf s týmto. Vytvorte pre menný priestor /etc/netns/<name>/resolv.conf alebo nastavte voľbu dns-resolver.
 error-invalid-tls-version-max = Neplatná maximálna verzia TLS
 error-certificate-verify-failed = Overenie TLS certifikátu zlyhalo. Certifikát servera je neplatný, vypršal alebo nie je dôveryhodný.
 error-invalid-gateway-info = Neplatná odpoveď s informáciami o bráne
+error-invalid-notification-level = Neplatná úroveň oznámení
+error-unsupported-login-type = Nepodporovaný typ prihlásenia
 
 # Placeholder texts
 placeholder-domains = Domény oddelené čiarkami
@@ -168,6 +184,22 @@ transport-type-autodetect = Automatická detekcia
 transport-type-kernel = UDP XFRM
 transport-type-tcpt = TCPT TUN
 transport-type-udp = UDP TUN
+
+# IKE versions
+ike-version-autodetect = Automatická detekcia
+ike-version-1 = IKEv1
+ike-version-2 = IKEv2
+
+# DNS resolvers
+dns-resolver-autodetect = Automatická detekcia
+dns-resolver-systemd-resolved = systemd-resolved
+dns-resolver-resolv-conf = /etc/resolv.conf
+
+# Notification levels
+notification-level-off = Vypnuté
+notification-level-minimal = Minimálna
+notification-level-standard = Štandardná
+notification-level-verbose = Podrobná
 
 # Icon themes
 theme-autodetect = Automatická detekcia
@@ -196,6 +228,18 @@ info-rate-received = Rýchlosť príjmu
 info-rate-sent = Rýchlosť odosielania
 info-packets-received = Prijaté pakety
 info-packets-sent = Odoslané pakety
+info-ike-initiator-spi = SPI iniciátora IKE SA
+info-ike-responder-spi = SPI odpovedajúceho IKE SA
+info-ike-lifetime = Životnosť IKE SA
+info-ike-timestamp = Časová pečiatka IKE SA
+info-ike-expiration = Vypršanie IKE SA
+info-esp-spi-in = Prichádzajúce SPI ESP
+info-esp-spi-out = Odchádzajúce SPI ESP
+info-esp-encryption-in = Prichádzajúce šifrovanie ESP
+info-esp-authentication-in = Prichádzajúca autentifikácia ESP
+info-esp-encryption-out = Odchádzajúce šifrovanie ESP
+info-esp-authentication-out = Odchádzajúca autentifikácia ESP
+info-ipsec-sa = IPsec SA
 
 # Application
 app-title = SNX-RS VPN klient
@@ -210,6 +254,8 @@ about-license = Licencia
 # Authentication
 auth-dialog-title = VPN autentifikačný faktor
 auth-dialog-message = Zadajte váš autentifikačný faktor:
+auth-save-credentials = Uložiť prihlasovacie údaje
+auth-save-plain-text-warning = Heslo bude uložené ako obyčajný text
 
 # Status dialog
 status-dialog-title = Informácie o pripojení
@@ -235,9 +281,15 @@ cli-another-instance-running = Iná inštancia snx-rs už beží
 cli-app-terminated = Aplikácia ukončená signálom
 cli-mobile-access-auth = Na overenie mobilného prístupu sa prihláste na { $url }, potom nájdite používateľské heslo v hexadecimálnom tvare v HTML zdrojovom kóde stránky a zadajte ho sem.
 cli-certificate-enrolled = Certifikát bol úspešne zaregistrovaný.
+cli-no-ike-state = Žiadny stav IKE SA!
+cli-rekey-state-pending = Stav IKE SA sa zatiaľ nezmenil, zobrazuje sa predchádzajúci stav
 
 # Connection Messages
 connection-connected-to = Pripojené k {$server}
+connection-connecting-to = Pripájanie k {$server}
+connection-disconnected-from = Odpojené od {$server}
+connection-disconnecting-ike-expiry = Čoskoro dôjde k odpojeniu z dôvodu vypršania IKE SA
+connection-rekeyed = Kľúče tunela IPsec boli úspešne obnovené
 
 # Languages
 language-cs-CZ = Čeština

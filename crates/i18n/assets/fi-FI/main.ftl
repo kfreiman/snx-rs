@@ -9,7 +9,7 @@ button-close = Sulje
 label-server-address = VPN-palvelimen osoite
 label-auth-method = Tunnistusmenetelmä
 label-tunnel-type = Tunnelityyppi
-label-cert-auth-type = Varmennetyyppi
+label-cert-source = Varmenteen lähde
 label-icon-theme = Kuvaketeema
 label-color-theme = Väriteema
 label-username = Käyttäjätunnus
@@ -17,6 +17,7 @@ label-username-required = Käyttäjätunnus vaaditaan todennukseen
 label-password = Salasana
 label-no-dns = Älä muuta DNS-konfiguraatiota
 label-no-split-dns = Poista jaettu DNS käytöstä systemd-resolvedille
+label-dns-resolver = DNS-selvitin
 label-dns-servers = Lisä-DNS-palvelimet
 label-ignored-dns-servers = Ohitettavat DNS-palvelimet
 label-search-domains = Lisähakualueet
@@ -28,6 +29,7 @@ label-password-factor = Salasanatekijäindeksi, 1..N
 label-keychain = Tallenna käyttäjän salasana avainketjuun
 label-ike-lifetime = IPsec IKE SA -elinaika, sekuntia
 label-ike-persist = Tallenna IPsec IKE -istunto
+label-ike-version = IKE-protokollan versio
 label-no-keepalive = Poista IPsec keepalive-paketit käytöstä
 label-port-knock = Ota NAT-T port knocking käyttöön
 label-no-routing = Ohita kaikki vastaanotetut reitit
@@ -44,6 +46,7 @@ label-language = Kieli
 label-system-default = Järjestelmän oletus
 label-username-password = Käyttäjätunnus ja salasana
 label-auto-connect = Yhdistä automaattisesti käynnistyksessä
+label-auto-disconnect = Katkaise yhteys automaattisesti suljettaessa
 label-ip-lease-time = Mukautettu IP-vuokra-aika, sekuntia
 label-disable-ipv6 = Oletusreitti poistaa IPv6:n käytöstä
 label-mtu = MTU
@@ -59,8 +62,10 @@ label-select-file = Valitse tiedosto
 label-ca-cert-files = X.509-varmenteet
 label-allow-forwarding = Salli pakettien edelleenlähetys
 label-tls-version-max = TLS:n enimmäisversio
+label-use-internal-gateway-ip = Käytä yhdyskäytävän sisäistä IP-osoitetta
 label-pin-required = HSM-laitteen todennukseen vaaditaan PIN-koodi
 label-pin = PIN-koodi
+label-notification-level = Ilmoitustaso
 
 # Tabs and expanders
 tab-general = Yleiset
@@ -68,6 +73,7 @@ tab-advanced = Lisäasetukset
 expand-dns = DNS
 expand-routing = Reititys
 expand-certificates = Varmenne
+expand-ipsec = IPsec
 expand-misc = Muut asetukset
 expand-ui = Käyttöliittymän asetukset
 
@@ -103,9 +109,12 @@ error-endless-challenges = Loputon silmukka käyttäjätunnushaasteita
 error-no-pkcs12 = Ei PKCS12-polku ja salasana annettu
 error-no-pkcs8 = Ei PKCS8 PEM-polku annettu
 error-no-pkcs11 = Ei PKCS11 PIN-koodia annettu
+error-untrusted-pkcs11-driver = PKCS11-ajuri {$path} ei ole luotettu: käytä kirjaston nimeä tai absoluuttista polkua, jota vain järjestelmänvalvojat voivat muokata
+error-cannot-read-cert = Asiakasvarmennetta ei voi lukea: {$path}
 error-no-ipsec-session = Ei IPsec-istuntoa
 error-request-failed-error-code = Pyyntö epäonnistui, virhekoodi: {$error_code}
 error-no-root-privileges = Tämä ohjelma pitää ajaa root-käyttäjänä!
+error-no-net-admin-capability = Tämä ohjelma vaatii root-oikeudet tai CAP_NET_ADMIN-kyvykkyyden!
 error-missing-required-parameters = Pakolliset parametrit puuttuvat: palvelimen nimi ja/tai kirjautumistyyppi!
 error-missing-server-name = Pakollinen parametri puuttuu: palvelimen nimi!
 error-no-connector-for-challenge-code = Ei konektoria haastekoodin lähettämiseen!
@@ -140,11 +149,18 @@ error-not-implemented = Ei toteutettu
 error-unknown-packet-type = Tuntematon pakettityyppi
 error-no-sender = Ei lähettäjää
 error-empty-ccc-session = Tyhjä CCC-istunto
+error-no-om-session = Vastauksessa ei ole istuntoa, VPN-palvelimen OM-lisenssit voivat olla lopussa
+error-no-office-mode-kernel-transport = Yhdyskäytävä ei määrittänyt Office Mode -osoitetta, mikä edellyttää tcpt- tai udp-siirtoa
 error-identity-timeout = Aikakatkaisu odottaessa identiteettivastausta, onko kirjautumistyyppi oikea?
 error-invalid-transport-type = Virheellinen kuljetustyyppi
+error-invalid-ike-version = Virheellinen IKE-versio
+error-invalid-dns-resolver = Virheellinen DNS-selvitin
+error-netns-shared-resolv-conf = systemd-resolved toimii toisessa verkkonimiavaruudessa, joka jakaa tiedoston /etc/resolv.conf tämän kanssa. Luo nimiavaruudelle /etc/netns/<name>/resolv.conf tai aseta dns-resolver-asetus.
 error-invalid-tls-version-max = Virheellinen TLS-enimmäisversio
 error-certificate-verify-failed = TLS-varmenteen vahvistus epäonnistui. Palvelimen varmenne on virheellinen, vanhentunut tai ei luotettu.
 error-invalid-gateway-info = Virheellinen yhdyskäytävän tietovastaus
+error-invalid-notification-level = Virheellinen ilmoitustaso
+error-unsupported-login-type = Kirjautumistyyppiä ei tueta
 
 # Placeholder texts
 placeholder-domains = Pilkulla erotetut verkkotunnukset
@@ -168,6 +184,22 @@ transport-type-autodetect = Automaattinen tunnistus
 transport-type-kernel = UDP XFRM
 transport-type-tcpt = TCPT TUN
 transport-type-udp = UDP TUN
+
+# IKE versions
+ike-version-autodetect = Automaattinen tunnistus
+ike-version-1 = IKEv1
+ike-version-2 = IKEv2
+
+# DNS resolvers
+dns-resolver-autodetect = Automaattinen tunnistus
+dns-resolver-systemd-resolved = systemd-resolved
+dns-resolver-resolv-conf = /etc/resolv.conf
+
+# Notification levels
+notification-level-off = Pois
+notification-level-minimal = Vähäinen
+notification-level-standard = Vakio
+notification-level-verbose = Yksityiskohtainen
 
 # Icon themes
 theme-autodetect = Automaattinen tunnistus
@@ -196,6 +228,18 @@ info-rate-received = Vastaanottonopeus
 info-rate-sent = Lähetysnopeus
 info-packets-received = Vastaanotetut paketit
 info-packets-sent = Lähetetyt paketit
+info-ike-initiator-spi = IKE SA -aloittajan SPI
+info-ike-responder-spi = IKE SA -vastaajan SPI
+info-ike-lifetime = IKE SA:n elinaika
+info-ike-timestamp = IKE SA:n aikaleima
+info-ike-expiration = IKE SA:n vanheneminen
+info-esp-spi-in = Saapuva ESP-SPI
+info-esp-spi-out = Lähtevä ESP-SPI
+info-esp-encryption-in = Saapuva ESP-salaus
+info-esp-authentication-in = Saapuva ESP-todennus
+info-esp-encryption-out = Lähtevä ESP-salaus
+info-esp-authentication-out = Lähtevä ESP-todennus
+info-ipsec-sa = IPsec SA
 
 # Application
 app-title = SNX-RS VPN-asiakasohjelma
@@ -210,6 +254,8 @@ about-license = Lisenssi
 # Authentication
 auth-dialog-title = VPN-todennustekijä
 auth-dialog-message = Syötä todennustekijäsi:
+auth-save-credentials = Tallenna kirjautumistiedot
+auth-save-plain-text-warning = Salasana tallennetaan selväkielisenä
 
 # Status dialog
 status-dialog-title = Yhteystiedot
@@ -235,9 +281,15 @@ cli-another-instance-running = Toinen snx-rs-esiintymä on jo käynnissä
 cli-app-terminated = Sovellus päättyi signaalin vuoksi
 cli-mobile-access-auth = Mobiilikäyttöön kirjautumista varten kirjaudu osoitteeseen { $url }, etsi sivun HTML-lähdekoodista heksamuotoinen käyttäjän salasana ja syötä se tähän.
 cli-certificate-enrolled = Varmenne on rekisteröity onnistuneesti.
+cli-no-ike-state = Ei IKE SA -tilaa!
+cli-rekey-state-pending = IKE SA:n tila ei ole vielä muuttunut, näytetään edellinen tila
 
 # Connection Messages
 connection-connected-to = Yhdistetty palvelimeen {$server}
+connection-connecting-to = Yhdistetään palvelimeen {$server}
+connection-disconnected-from = Yhteys palvelimeen {$server} katkaistu
+connection-disconnecting-ike-expiry = Yhteys katkaistaan pian IKE SA:n vanhenemisen vuoksi
+connection-rekeyed = IPsec-tunnelin avaimet uusittiin onnistuneesti
 
 # Languages
 language-cs-CZ = Tšekki

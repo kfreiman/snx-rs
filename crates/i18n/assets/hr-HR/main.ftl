@@ -9,7 +9,7 @@ button-close = Zatvori
 label-server-address = Adresa VPN poslužitelja
 label-auth-method = Metoda autentifikacije
 label-tunnel-type = Vrsta tunela
-label-cert-auth-type = Vrsta autentifikacije certifikatom
+label-cert-source = Izvor certifikata
 label-icon-theme = Tema ikona
 label-color-theme = Tema boja
 label-username = Korisničko ime
@@ -17,6 +17,7 @@ label-username-required = Korisničko ime je potrebno za autentifikaciju
 label-password = Lozinka
 label-no-dns = Ne mijenjaj konfiguraciju DNS razrješitelja
 label-no-split-dns = Onemogući podijeljeni DNS za systemd-resolved
+label-dns-resolver = DNS razrješivač
 label-dns-servers = Dodatni DNS poslužitelji
 label-ignored-dns-servers = Zanemareni DNS poslužitelji
 label-search-domains = Dodatne domene za pretraživanje
@@ -28,6 +29,7 @@ label-password-factor = Indeks faktora lozinke, 1..N
 label-keychain = Spremi korisničku lozinku u privjesak za ključeve
 label-ike-lifetime = Životni vijek IPsec IKE SA, sekunde
 label-ike-persist = Spremi IPsec IKE sesiju
+label-ike-version = Verzija IKE protokola
 label-no-keepalive = Onemogući IPsec keepalive pakete
 label-port-knock = Omogući NAT-T port knocking
 label-no-routing = Zanemari sve dobivene rute
@@ -44,6 +46,7 @@ label-language = Jezik
 label-system-default = Zadano sustava
 label-username-password = Korisničko ime i lozinka
 label-auto-connect = Automatski se poveži pri pokretanju
+label-auto-disconnect = Automatski prekini vezu pri izlasku
 label-ip-lease-time = Prilagođeno vrijeme zakupa IP adrese, sekunde
 label-disable-ipv6 = Zadana ruta onemogućuje IPv6
 label-mtu = MTU
@@ -59,8 +62,10 @@ label-select-file = Odaberi datoteku
 label-ca-cert-files = X.509 certifikati
 label-allow-forwarding = Dopusti prosljeđivanje paketa
 label-tls-version-max = Najveća verzija TLS-a
+label-use-internal-gateway-ip = Koristi internu IP adresu pristupnika
 label-pin-required = PIN je potreban za autentifikaciju HSM uređaja
 label-pin = PIN
+label-notification-level = Razina obavijesti
 
 # Tabs and expanders
 tab-general = Općenito
@@ -68,6 +73,7 @@ tab-advanced = Napredno
 expand-dns = DNS
 expand-routing = Usmjeravanje
 expand-certificates = Certifikati
+expand-ipsec = IPsec
 expand-misc = Razne postavke
 expand-ui = Postavke sučelja
 
@@ -103,9 +109,12 @@ error-endless-challenges = Beskonačna petlja izazova korisničkog imena
 error-no-pkcs12 = Nije navedena PKCS12 putanja i lozinka
 error-no-pkcs8 = Nije navedena PKCS8 PEM putanja
 error-no-pkcs11 = Nije naveden PKCS11 pin
+error-untrusted-pkcs11-driver = Upravljački program PKCS11 {$path} nije pouzdan: koristite naziv biblioteke ili apsolutnu putanju koju mogu mijenjati samo administratori
+error-cannot-read-cert = Nije moguće pročitati klijentski certifikat: {$path}
 error-no-ipsec-session = Nema IPsec sesije
 error-request-failed-error-code = Zahtjev nije uspio, kod greške: {$error_code}
 error-no-root-privileges = Ovaj program treba pokrenuti kao root korisnik!
+error-no-net-admin-capability = Ovaj program zahtijeva root ovlasti ili sposobnost CAP_NET_ADMIN!
 error-missing-required-parameters = Nedostaju obavezni parametri: naziv poslužitelja i/ili tip prijave!
 error-missing-server-name = Nedostaje obavezni parametar: naziv poslužitelja!
 error-no-connector-for-challenge-code = Nema konektora za slanje koda izazova!
@@ -140,11 +149,18 @@ error-not-implemented = Nije implementirano
 error-unknown-packet-type = Nepoznata vrsta paketa
 error-no-sender = Nema pošiljatelja
 error-empty-ccc-session = Prazna CCC sesija
+error-no-om-session = Nema sesije u odgovoru, VPN poslužitelju možda ponestaje OM licenci
+error-no-office-mode-kernel-transport = Pristupnik nije dodijelio Office Mode adresu, što zahtijeva prijenos tcpt ili udp
 error-identity-timeout = Istek vremena čekanja na odgovor identiteta, je li tip prijave ispravan?
 error-invalid-transport-type = Nevažeća vrsta prijenosa
+error-invalid-ike-version = Nevažeća verzija IKE-a
+error-invalid-dns-resolver = Nevažeći DNS razrješivač
+error-netns-shared-resolv-conf = systemd-resolved radi u drugom mrežnom imenskom prostoru koji s ovim dijeli /etc/resolv.conf. Stvorite /etc/netns/<name>/resolv.conf za imenski prostor ili postavite opciju dns-resolver.
 error-invalid-tls-version-max = Nevažeća maksimalna TLS verzija
 error-certificate-verify-failed = TLS validacija certifikata nije uspjela. Certifikat poslužitelja je nevažeći, istekao ili nije pouzdan.
 error-invalid-gateway-info = Nevažeći odgovor s informacijama pristupnika
+error-invalid-notification-level = Nevažeća razina obavijesti
+error-unsupported-login-type = Nepodržani tip prijave
 
 # Placeholder texts
 placeholder-domains = Domene odvojene zarezom
@@ -169,6 +185,22 @@ transport-type-kernel = UDP XFRM
 transport-type-tcpt = TCPT TUN
 transport-type-udp = UDP TUN
 
+# IKE versions
+ike-version-autodetect = Automatsko otkrivanje
+ike-version-1 = IKEv1
+ike-version-2 = IKEv2
+
+# DNS resolvers
+dns-resolver-autodetect = Automatsko otkrivanje
+dns-resolver-systemd-resolved = systemd-resolved
+dns-resolver-resolv-conf = /etc/resolv.conf
+
+# Notification levels
+notification-level-off = Isključeno
+notification-level-minimal = Minimalno
+notification-level-standard = Standardno
+notification-level-verbose = Opširno
+
 # Icon themes
 theme-autodetect = Automatsko otkrivanje
 theme-dark = Tamna
@@ -187,6 +219,8 @@ about-license = Licenca
 # Authentication
 auth-dialog-title = VPN faktor autentifikacije
 auth-dialog-message = Molimo unesite vaš faktor autentifikacije:
+auth-save-credentials = Spremi vjerodajnice
+auth-save-plain-text-warning = Lozinka će biti spremljena kao običan tekst
 
 # Status dialog
 status-dialog-title = Informacije o vezi
@@ -226,6 +260,18 @@ info-rate-received = Brzina primanja
 info-rate-sent = Brzina slanja
 info-packets-received = Primljeno paketa
 info-packets-sent = Poslano paketa
+info-ike-initiator-spi = SPI inicijatora IKE SA
+info-ike-responder-spi = SPI odgovaratelja IKE SA
+info-ike-lifetime = Životni vijek IKE SA
+info-ike-timestamp = Vremenska oznaka IKE SA
+info-ike-expiration = Istek IKE SA
+info-esp-spi-in = Ulazni ESP SPI
+info-esp-spi-out = Izlazni ESP SPI
+info-esp-encryption-in = Ulazna ESP enkripcija
+info-esp-authentication-in = Ulazna ESP autentifikacija
+info-esp-encryption-out = Izlazna ESP enkripcija
+info-esp-authentication-out = Izlazna ESP autentifikacija
+info-ipsec-sa = IPsec SA
 
 # CLI Messages
 cli-identity-provider-auth = Za autentifikaciju putem pružatelja identiteta, otvorite sljedeću URL adresu u pregledniku:
@@ -235,9 +281,15 @@ cli-another-instance-running = Druga instanca snx-rs već je pokrenuta
 cli-app-terminated = Aplikacija prekinuta zbog signala
 cli-mobile-access-auth = Za autentifikaciju mobilnog pristupa, prijavite se na { $url }, zatim pronađite korisničku lozinku u hex obliku u HTML izvoru stranice i unesite je ovdje.
 cli-certificate-enrolled = Certifikat je uspješno registriran.
+cli-no-ike-state = Nema stanja IKE SA!
+cli-rekey-state-pending = Stanje IKE SA još nije promijenjeno, prikazuje se prethodno stanje
 
 # Connection Messages
 connection-connected-to = Povezano na {$server}
+connection-connecting-to = Povezivanje s {$server}
+connection-disconnected-from = Veza s {$server} prekinuta
+connection-disconnecting-ike-expiry = Veza će uskoro biti prekinuta zbog isteka IKE SA
+connection-rekeyed = Ključevi IPsec tunela uspješno obnovljeni
 
 # Languages
 language-cs-CZ = Češki

@@ -2,7 +2,9 @@ use std::{net::Ipv4Addr, path::PathBuf, time::Duration};
 
 use clap::Parser;
 use ipnet::Ipv4Net;
-use snxcore::model::params::{CertType, OperationMode, TlsVersion, TransportType, TunnelParams, TunnelType};
+use snxcore::model::params::{
+    CertType, DnsResolver, IkeVersion, OperationMode, TlsVersion, TransportType, TunnelParams, TunnelType,
+};
 use tracing::level_filters::LevelFilter;
 
 #[derive(Parser)]
@@ -121,6 +123,12 @@ pub struct CmdlineParams {
     pub no_split_dns: Option<bool>,
 
     #[clap(
+        long = "dns-resolver",
+        help = "DNS resolver backend on Linux [auto, systemd-resolved, resolv-conf]"
+    )]
+    pub dns_resolver: Option<DnsResolver>,
+
+    #[clap(
         long = "ignore-server-cert",
         short = 'X',
         help = "Disable all certificate validations (NOT SECURE!)"
@@ -141,7 +149,7 @@ pub struct CmdlineParams {
     #[clap(
         long = "cert-type",
         short = 'y',
-        help = "Enable certificate authentication via the provided method, one of: pkcs8, pkcs11, pkcs12, none"
+        help = "Enable certificate authentication via the provided method, one of: pkcs8, pkcs11, pkcs12, system (Windows, macOS), none"
     )]
     pub cert_type: Option<CertType>,
 
@@ -159,7 +167,11 @@ pub struct CmdlineParams {
     )]
     pub cert_password: Option<String>,
 
-    #[clap(long = "cert-id", short = 'w', help = "Certificate ID in hexadecimal form")]
+    #[clap(
+        long = "cert-id",
+        short = 'w',
+        help = "Certificate ID in hexadecimal form (pkcs11), or a substring of the certificate subject (system)"
+    )]
     pub cert_id: Option<String>,
 
     #[clap(long = "if-name", short = 'f', help = "Interface name for tun or xfrm device")]
@@ -171,6 +183,9 @@ pub struct CmdlineParams {
         help = "Use OS keychain to store or retrieve user password"
     )]
     pub keychain: Option<bool>,
+
+    #[clap(long = "ike-version", help = "IKE protocol version [auto, 1, 2]")]
+    pub ike_version: Option<IkeVersion>,
 
     #[clap(long = "ike-lifetime", short = 'L', help = "IPsec IKE lifetime in seconds")]
     pub ike_lifetime: Option<u64>,
@@ -251,6 +266,18 @@ pub struct CmdlineParams {
         help = "Path to a custom client logging data file in json format"
     )]
     pub client_logging_data: Option<PathBuf>,
+
+    #[clap(
+        long = "use-internal-gateway-ip",
+        help = "Detect the internal address of a gateway behind NAT for keepalive, SCV and ESP over TCPT"
+    )]
+    pub use_internal_gateway_ip: Option<bool>,
+
+    #[clap(
+        long = "user-defined-factor",
+        help = "Authentication factor to use when the server advertises a user_defined factor, e.g. certificate"
+    )]
+    pub user_defined_factor: Option<String>,
 }
 
 impl CmdlineParams {
@@ -312,6 +339,10 @@ impl CmdlineParams {
             other.no_split_dns = no_split_dns;
         }
 
+        if let Some(dns_resolver) = self.dns_resolver {
+            other.dns_resolver = dns_resolver;
+        }
+
         if !self.add_routes.is_empty() {
             other.add_routes = self.add_routes;
         }
@@ -358,6 +389,10 @@ impl CmdlineParams {
 
         if let Some(keychain) = self.keychain {
             other.keychain = keychain;
+        }
+
+        if let Some(ike_version) = self.ike_version {
+            other.ike_version = ike_version;
         }
 
         if let Some(ike_lifetime) = self.ike_lifetime {
@@ -414,6 +449,14 @@ impl CmdlineParams {
 
         if let Some(client_logging_data) = self.client_logging_data {
             other.client_logging_data = Some(client_logging_data);
+        }
+
+        if let Some(use_internal_gateway_ip) = self.use_internal_gateway_ip {
+            other.use_internal_gateway_ip = use_internal_gateway_ip;
+        }
+
+        if let Some(user_defined_factor) = self.user_defined_factor {
+            other.user_defined_factor = Some(user_defined_factor).filter(|v| !v.is_empty());
         }
     }
 }

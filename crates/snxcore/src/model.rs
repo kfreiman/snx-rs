@@ -1,8 +1,11 @@
-use std::{borrow::Cow, fmt, net::Ipv4Addr, sync::Arc, time::Duration};
+use std::{borrow::Cow, fmt, net::Ipv4Addr, path::PathBuf, sync::Arc, time::Duration};
 
 use chrono::{DateTime, Local};
 use ipnet::Ipv4Net;
-use isakmp::model::EspCryptMaterial;
+use isakmp::{
+    crypto::{CipherType, DigestType, IcvLength},
+    model::EspCryptMaterial,
+};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -13,6 +16,7 @@ use crate::{
         wrappers::SessionId,
     },
     platform::SearchDomain,
+    util,
 };
 
 pub mod params;
@@ -35,29 +39,40 @@ pub enum SessionState {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct IPsecSession {
+    pub initiator_spi: u64,
+    pub responder_spi: u64,
     pub lifetime: Duration,
     pub address: Ipv4Addr,
     pub netmask: Ipv4Addr,
+    /// `address` is the host's own address, because the gateway assigned no Office Mode address.
+    pub physical_address: bool,
     pub dns: Vec<Ipv4Addr>,
     pub domains: Vec<String>,
     pub esp_in: Arc<EspCryptMaterial>,
     pub esp_out: Arc<EspCryptMaterial>,
     pub transport_type: TransportType,
     pub address_lifetime: Duration,
+    pub ike_lifetime: Duration,
+    pub ike_timestamp: DateTime<Local>,
 }
 
 impl Default for IPsecSession {
     fn default() -> Self {
         Self {
+            initiator_spi: 0,
+            responder_spi: 0,
             lifetime: Duration::default(),
             address: Ipv4Addr::new(0, 0, 0, 0),
             netmask: Ipv4Addr::new(0, 0, 0, 0),
+            physical_address: false,
             dns: Vec::new(),
             domains: Vec::new(),
             esp_in: Arc::default(),
             esp_out: Arc::default(),
             transport_type: TransportType::default(),
             address_lifetime: Duration::default(),
+            ike_lifetime: Duration::default(),
+            ike_timestamp: Local::now(),
         }
     }
 }
@@ -65,6 +80,25 @@ impl Default for IPsecSession {
 impl IPsecSession {
     pub fn ipv4net_address(&self) -> Ipv4Net {
         Ipv4Net::with_netmask(self.address, self.netmask).unwrap_or_else(|_| Ipv4Net::from(self.address))
+    }
+
+    pub fn to_ike_state(&self) -> IkeState {
+        IkeState {
+            initiator_spi: self.initiator_spi,
+            responder_spi: self.responder_spi,
+            lifetime: self.ike_lifetime,
+            timestamp: self.ike_timestamp,
+            esp_in: EspState {
+                spi: self.esp_in.spi,
+                enc_algorithm: self.esp_in.cipher.into(),
+                auth_algorithm: self.esp_in.auth.map(|a| a.digest.into()),
+            },
+            esp_out: EspState {
+                spi: self.esp_out.spi,
+                enc_algorithm: self.esp_out.cipher.into(),
+                auth_algorithm: self.esp_out.auth.map(|a| a.digest.into()),
+            },
+        }
     }
 }
 
@@ -82,6 +116,14 @@ impl TunnelSession {
             state: SessionState::default(),
             username: None,
         }
+    }
+
+    pub fn is_pending_password(&self) -> bool {
+        matches!(self.state, SessionState::PendingChallenge(ref c) if c.mfa_type == MfaType::PasswordInput)
+    }
+
+    pub fn requires_user_name(&self) -> bool {
+        matches!(self.state, SessionState::PendingChallenge(ref c) if c.user_name_required)
     }
 
     pub fn ssl_session_key(&self) -> Option<&str> {
@@ -106,7 +148,6 @@ pub enum MfaType {
     #[default]
     PasswordInput,
     IdentityProvider,
-    UserNameInput,
     MobileAccess,
 }
 
@@ -124,6 +165,8 @@ impl MfaType {
 pub struct MfaChallenge {
     pub mfa_type: MfaType,
     pub prompt: String,
+    #[serde(default)]
+    pub user_name_required: bool,
 }
 
 fn format_bytes(n: u64) -> String {
@@ -154,6 +197,122 @@ pub struct LiveStats {
     pub bps_tx: u64,
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
+pub enum EncryptionAlgorithm {
+    Aes128Cbc,
+    Aes192Cbc,
+    #[default]
+    Aes256Cbc,
+    DesEde3Cbc,
+    Aes128Gcm(IcvLength),
+    Aes192Gcm(IcvLength),
+    Aes256Gcm(IcvLength),
+}
+
+impl fmt::Display for EncryptionAlgorithm {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            EncryptionAlgorithm::Aes128Cbc => f.write_str("AES-128-CBC"),
+            EncryptionAlgorithm::Aes192Cbc => f.write_str("AES-192-CBC"),
+            EncryptionAlgorithm::Aes256Cbc => f.write_str("AES-256-CBC"),
+            EncryptionAlgorithm::DesEde3Cbc => f.write_str("3DES"),
+            EncryptionAlgorithm::Aes128Gcm(_) => f.write_str("AES-128-GCM"),
+            EncryptionAlgorithm::Aes192Gcm(_) => f.write_str("AES-192-GCM"),
+            EncryptionAlgorithm::Aes256Gcm(_) => f.write_str("AES-256-GCM"),
+        }
+    }
+}
+
+impl From<CipherType> for EncryptionAlgorithm {
+    fn from(id: CipherType) -> Self {
+        match id {
+            CipherType::Aes128Cbc => Self::Aes128Cbc,
+            CipherType::Aes192Cbc => Self::Aes192Cbc,
+            CipherType::Aes256Cbc => Self::Aes256Cbc,
+            CipherType::DesEde3Cbc => Self::DesEde3Cbc,
+            CipherType::Aes128Gcm(length) => Self::Aes128Gcm(length),
+            CipherType::Aes192Gcm(length) => Self::Aes192Gcm(length),
+            CipherType::Aes256Gcm(length) => Self::Aes256Gcm(length),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
+pub enum AuthenticationAlgorithm {
+    Md5,
+    HmacSha1,
+    #[default]
+    HmacSha256,
+    HmacSha384,
+    HmacSha512,
+}
+
+impl fmt::Display for AuthenticationAlgorithm {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            AuthenticationAlgorithm::Md5 => f.write_str("HMAC-MD5"),
+            AuthenticationAlgorithm::HmacSha1 => f.write_str("HMAC-SHA1"),
+            AuthenticationAlgorithm::HmacSha256 => f.write_str("HMAC-SHA256"),
+            AuthenticationAlgorithm::HmacSha384 => f.write_str("HMAC-SHA384"),
+            AuthenticationAlgorithm::HmacSha512 => f.write_str("HMAC-SHA512"),
+        }
+    }
+}
+
+impl From<DigestType> for AuthenticationAlgorithm {
+    fn from(algo: DigestType) -> Self {
+        match algo {
+            DigestType::Md5 => Self::Md5,
+            DigestType::Sha1 => Self::HmacSha1,
+            DigestType::Sha256 => Self::HmacSha256,
+            DigestType::Sha384 => Self::HmacSha384,
+            DigestType::Sha512 => Self::HmacSha512,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct EspState {
+    pub spi: u32,
+    pub enc_algorithm: EncryptionAlgorithm,
+    pub auth_algorithm: Option<AuthenticationAlgorithm>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct IkeState {
+    pub initiator_spi: u64,
+    pub responder_spi: u64,
+    pub lifetime: Duration,
+    pub timestamp: DateTime<Local>,
+    pub esp_in: EspState,
+    pub esp_out: EspState,
+}
+
+impl IkeState {
+    pub fn print(&self) -> String {
+        let values = [
+            ("info-ike-initiator-spi", format!("{:016x}", self.initiator_spi)),
+            ("info-ike-responder-spi", format!("{:016x}", self.responder_spi)),
+            ("info-ike-lifetime", self.lifetime.as_secs().to_string()),
+            ("info-ike-timestamp", self.timestamp.to_rfc3339()),
+            ("info-ike-expiration", (self.timestamp + self.lifetime).to_rfc3339()),
+            ("info-esp-spi-in", format!("{:08x}", self.esp_in.spi)),
+            ("info-esp-spi-out", format!("{:08x}", self.esp_out.spi)),
+            ("info-esp-encryption-in", self.esp_in.enc_algorithm.to_string()),
+            (
+                "info-esp-authentication-in",
+                self.esp_in.auth_algorithm.map(|a| a.to_string()).unwrap_or_default(),
+            ),
+            ("info-esp-encryption-out", self.esp_out.enc_algorithm.to_string()),
+            (
+                "info-esp-authentication-out",
+                self.esp_out.auth_algorithm.map(|a| a.to_string()).unwrap_or_default(),
+            ),
+        ];
+        util::format_values(&values)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub struct ConnectionInfo {
     pub since: Option<DateTime<Local>>,
@@ -173,6 +332,8 @@ pub struct ConnectionInfo {
     pub profile_name: String,
     #[serde(default)]
     pub live: LiveStats,
+    #[serde(default)]
+    pub ike_state: Option<IkeState>,
 }
 
 impl ConnectionInfo {
@@ -260,20 +421,7 @@ impl ConnectionInfo {
     }
 
     pub fn print(&self, with_stats: bool) -> String {
-        let values = self.to_values(with_stats);
-        let label_width = values
-            .iter()
-            .map(|(label, _)| i18n::translate(label).chars().count())
-            .max()
-            .unwrap_or_default();
-        let mut result = String::new();
-        for (index, (key, value)) in values.iter().enumerate() {
-            result.push_str(&format!("{:>label_width$}: {}", i18n::translate(key), value));
-            if index < values.len() - 1 {
-                result.push('\n');
-            }
-        }
-        result
+        util::format_values(&self.to_values(with_stats))
     }
 
     pub fn without_stats(&self) -> Self {
@@ -343,6 +491,7 @@ pub enum TunnelServiceRequest {
     ChallengeCode(String, TunnelParams),
     Disconnect,
     GetStatus,
+    Rekey,
 }
 
 impl TunnelServiceRequest {
@@ -385,4 +534,16 @@ impl PromptInfo {
             Cow::Owned(format!("{}: ", self.prompt.trim()))
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum CacheType {
+    /// No caching, always read from the network
+    None,
+    /// Read and write through memory cache
+    Transient,
+    /// Read and write through the persistent storage
+    Persistent(PathBuf),
+    /// Read uncached from the network, store cached in the persistent storage
+    Writethrough(PathBuf),
 }
