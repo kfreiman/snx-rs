@@ -302,7 +302,10 @@ def start(args):
                 raise RuntimeError("Исключение --bypass пересекается с подсетью TUN")
             exclusions.append(str(network))
         protected = {str(address): linux.route_interface(address) for address in [*checkpoints, server_ip]}
-        runtime = build_xray_config(profile, server_ip, exclusions, INTERFACE, ipv6)
+        server_interface = protected[server_ip]
+        # "auto" binds outbound sockets to the default interface, not the server's route.
+        outbound_interface = "auto" if server_interface == uplink else server_interface
+        runtime = build_xray_config(profile, server_ip, exclusions, INTERFACE, ipv6, outbound_interface=outbound_interface)
         nonce = secrets.token_hex(16)
         sudo_process = None
         started = False

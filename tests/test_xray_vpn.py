@@ -49,6 +49,11 @@ class ProfileTests(unittest.TestCase):
         self.assertNotIn(KEY, repr(profile))
         self.assertEqual(profile, type(profile).from_dict(asdict(profile)))
 
+    def test_ip_endpoint_preserves_reality_sni(self):
+        profile = parse_vless(example_uri().replace("@example.org:14038", "@192.0.2.10:14038"))
+        self.assertEqual(profile.host, "192.0.2.10")
+        self.assertEqual(profile.server_name, "example.org")
+
     def test_imports_mihomo_mlkem_hint_without_changing_xray_config(self):
         original = parse_vless(example_uri(flow="xtls-rprx-vision"))
         hint = {"support-x25519mlkem768": "true"}
@@ -170,6 +175,8 @@ class RouteTests(unittest.TestCase):
         no_ipv6 = build_xray_config(profile, "198.51.100.3", [], ipv6=False)["inbounds"][0]["settings"]
         self.assertFalse(any(":" in route for route in no_ipv6["autoSystemRoutingTable"]))
         self.assertEqual(no_ipv6["gateway"], ["198.18.0.1/30"])
+        overlay = build_xray_config(profile, "192.0.2.10", [], outbound_interface="zt0")
+        self.assertEqual(overlay["inbounds"][0]["settings"]["autoOutboundsInterface"], "zt0")
 
     def test_proc_route_decoding(self):
         data = (
@@ -298,6 +305,35 @@ class LifecycleTests(unittest.TestCase):
                     cli.start(args)
             self.assertFalse((directory / "runtime.json").exists())
             self.assertEqual(target.read_text(), "untouched")
+
+    def test_outbound_interface_follows_server_route(self):
+        for server_interface, expected in (("eth0", "auto"), ("zt0", "zt0")):
+            with self.subTest(server_interface=server_interface), tempfile.TemporaryDirectory() as root:
+                platform = mock.Mock()
+                platform.worker_matches.return_value = False
+                platform.engine_matches.return_value = False
+                platform.interface_exists.return_value = False
+                platform.other_onexray_cores.return_value = []
+                platform.onexray_gui_running.return_value = False
+                platform.ipv6_enabled.return_value = False
+                platform.main_routes.return_value = []
+                platform.physical_interface.return_value = "eth0"
+                platform.checkpoint_gateways.return_value = []
+                platform.route_interface.side_effect = lambda address: (
+                    server_interface if address == "192.0.2.10" else "eth0"
+                )
+                args = mock.Mock(core=None, bypass=[], skip_probe=True)
+                with mock.patch.object(cli, "_linux", return_value=platform), \
+                     mock.patch.object(cli, "state_dir", return_value=Path(root) / "state"), \
+                     mock.patch.object(cli, "load_profile", return_value=parse_vless(example_uri())), \
+                     mock.patch.object(cli, "find_core", return_value="/bin/false"), \
+                     mock.patch.object(cli, "_resolve_server", return_value="192.0.2.10"), \
+                     mock.patch.object(cli, "atomic_json") as save, \
+                     mock.patch.object(cli, "_sudo_validate", side_effect=RuntimeError("stop before launch")):
+                    with self.assertRaisesRegex(RuntimeError, "stop before launch"):
+                        cli.start(args)
+                runtime = save.call_args.args[1]
+                self.assertEqual(runtime["inbounds"][0]["settings"]["autoOutboundsInterface"], expected)
 
     def test_reject_stale_or_unrelated_pid(self):
         self.assertFalse(linux.worker_matches({"pid": os.getpid(), "start_time": 0, "nonce": "a" * 32}))

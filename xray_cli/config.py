@@ -148,7 +148,7 @@ def tunnel_routes(excluded):
     return [str(network) for network in sorted(networks)]
 
 
-def build_xray_config(profile, server_ip, excluded, interface="xraycli0", ipv6=True):
+def build_xray_config(profile, server_ip, excluded, interface="xraycli0", ipv6=True, outbound_interface="auto"):
     profile = profile.validated()
     server_ip = str(ipaddress.IPv4Address(server_ip))
     routes = tunnel_routes([*excluded, f"{server_ip}/32", "198.18.0.0/30"])
@@ -170,7 +170,7 @@ def build_xray_config(profile, server_ip, excluded, interface="xraycli0", ipv6=T
                 "mtu": 1400,
                 "gateway": gateways,
                 "autoSystemRoutingTable": routes,
-                "autoOutboundsInterface": "auto",
+                "autoOutboundsInterface": outbound_interface,
             },
         }],
         "outbounds": [
